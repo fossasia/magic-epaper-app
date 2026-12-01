@@ -7,14 +7,16 @@ updates:
     schedule:
       interval: "daily"
     ignore:
-      # Prevent out-of-sync bumps; update this manually with the Rust crate
+      # Prevent out-of-sync bumps; flutter_rust_bridge_upgrade.yml updates this
+      # together with the Rust crate
       - dependency-name: "flutter_rust_bridge"
   - package-ecosystem: "cargo"
     directory: "/rust"
     schedule:
       interval: "daily"
     ignore:
-      # Prevent out-of-sync bumps; update this manually with flutter_rust
+      # Prevent out-of-sync bumps; flutter_rust_bridge_upgrade.yml updates this
+      # together with the Dart package
       - dependency-name: "flutter_rust_bridge"
     groups:
       rust-dependencies:
