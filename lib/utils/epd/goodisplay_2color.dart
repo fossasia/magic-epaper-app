@@ -106,7 +106,7 @@ class GDEY029T94 extends DisplayDevice {
   @override
   List<ImageProcessingMethod> get processingMethods => _bwProcessingMethods;
   @override
-  bool get isBeta => true;
+  bool get isBeta => false;
   @override
   Brand get brand => Brand.goodisplay;
 
