@@ -3,6 +3,7 @@ import 'package:magicepaperapp/utils/epd/configurable_editor.dart';
 import 'package:magicepaperapp/utils/epd/display_device.dart';
 import 'package:magicepaperapp/utils/epd/gdey037z03.dart';
 import 'package:magicepaperapp/utils/epd/gdey037z03bw.dart';
+import 'package:magicepaperapp/utils/epd/goodisplay_2color.dart';
 import 'package:magicepaperapp/utils/epd/waveshare_displays.dart';
 import 'package:magicepaperapp/utils/epd/gdeq031t10.dart';
 import 'package:magicepaperapp/utils/epd/santek_displays.dart';
@@ -15,6 +16,7 @@ class EpdUtils {
     () => Gdey037z03(),
     () => Gdey037z03BW(),
     () => GDEQ031T10(),
+    () => GDEY029T94(),
     () => Waveshare1in54(),
     () => Waveshare1in54g(),
     () => Waveshare2in9(),
