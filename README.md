@@ -58,6 +58,7 @@ The Magic ePaper badge is still a **prototype** and is not on general sale yet. 
 | Waveshare 2.7" NFC | tri-color | 18136 |
 | Waveshare 2.9" NFC | tri-color | 17746 |
 | Waveshare 2.9" B NFC | tri-color | 13339 |
+| Goodisplay 2.9" 2-Color | Black / White | GDEY029T94 |
 | Goodisplay 2.9" 4-Color | Black / White / Red / Yellow | GDEY029F51 |
 | Magic ePaper 3.1" | Black / White | GDEQ031T10 |
 | Magic ePaper 3.7" | Black / White | GDEY037T03 |
