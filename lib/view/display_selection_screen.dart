@@ -143,7 +143,6 @@ class _DisplaySelectionScreenState extends State<DisplaySelectionScreen> {
     GDEQ031T10(),
     Gdey037z03BW(),
     Gdey037z03(),
-    GDEY029F51(),
     Waveshare1in54(),
     Waveshare1in54g(),
     Waveshare2in13(),
