@@ -41,7 +41,7 @@ dependencies:
   path: ^1.9.1
   ndef: ^0.4.0
   logger: ^2.8.0
-  http: ^1.2.2
+  http: ^1.7.0
   ffi: ^2.2.0
   rust_lib_magicepaperapp:
     path: rust_builder
