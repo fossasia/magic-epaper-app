@@ -31,7 +31,7 @@ dependencies:
   url_launcher: ^6.3.3
   google_fonts: ^9.0.0
   file_picker: ^13.4.1
-  mobile_scanner: ^7.5.0
+  mobile_scanner: ^7.5.1
   barcode_widget: ^2.0.4
   google_mlkit_text_recognition: ^1.0.3
   currency_picker: ^2.0.21
