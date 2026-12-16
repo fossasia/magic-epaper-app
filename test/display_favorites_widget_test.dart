@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:magicepaperapp/l10n/app_localizations.dart';
@@ -21,6 +23,38 @@ class _RecordingNavigatorObserver extends NavigatorObserver {
     pushedRoutes.add(route);
     super.didPush(route, previousRoute);
   }
+}
+
+class _FailingWritePrefs implements SharedPreferences {
+  final SharedPreferences _delegate;
+  _FailingWritePrefs(this._delegate);
+
+  @override
+  Object? get(String key) => _delegate.get(key);
+
+  @override
+  Future<bool> setStringList(String key, List<String> value) async => false;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _GatedWritePrefs implements SharedPreferences {
+  final SharedPreferences _delegate;
+  final Completer<void> _writeGate;
+  _GatedWritePrefs(this._delegate, this._writeGate);
+
+  @override
+  Object? get(String key) => _delegate.get(key);
+
+  @override
+  Future<bool> setStringList(String key, List<String> value) async {
+    await _writeGate.future;
+    return _delegate.setStringList(key, value);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -387,7 +421,8 @@ void main() {
       expect(cardFor(fossasiaFav), findsNothing);
     });
 
-    testWidgets('empty favorites state is shown gracefully and can be cleared',
+    testWidgets(
+        'empty favorites state preserves other active filters when Favorites is turned off',
         (tester) async {
       final favorites = DisplayFavoritesProvider();
       await favorites.loadFavorites();
@@ -395,7 +430,18 @@ void main() {
       await tester.pumpWidget(buildScreen(favoritesProvider: favorites));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('Show favorites only'));
+      // Apply Brand: Waveshare + Favorites.
+      await tester.tap(find.byTooltip('Filters'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Brand'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waveshare'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Favorites'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show favorites only'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply'));
       await tester.pumpAndSettle();
 
       expect(find.text('No favorite displays yet'), findsOneWidget);
@@ -404,11 +450,14 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(find.text('Show all displays'));
+      await tester.tap(find.text('Turn off Favorites filter'));
       await tester.pumpAndSettle();
 
       expect(find.text('No favorite displays yet'), findsNothing);
       expect(find.byType(DisplayCard), findsWidgets);
+      // Brand filter remains active when only Favorites filter is turned off.
+      expect(cardFor(Waveshare2in13()), findsOneWidget);
+      expect(cardFor(Gdey037z03()), findsNothing);
     });
 
     testWidgets('malformed stored favorites data does not crash the screen',
@@ -427,10 +476,10 @@ void main() {
     testWidgets(
         'long-press shows save-failed feedback instead of success when persistence fails',
         (tester) async {
+      final realPrefs = await SharedPreferences.getInstance();
+      final failingWritePrefs = _FailingWritePrefs(realPrefs);
       final failingFavorites = DisplayFavoritesProvider(
-        prefsProvider: () => Future<SharedPreferences>.error(
-          Exception('Disk full'),
-        ),
+        prefsProvider: () async => failingWritePrefs,
       );
       await failingFavorites.loadFavorites();
 
@@ -452,6 +501,80 @@ void main() {
         find.text('Added ${targetDisplay.name} to favorites'),
         findsNothing,
       );
+    });
+
+    testWidgets(
+        'shows feedback even when removing the last visible favorite unmounts its card sliver before write completes',
+        (tester) async {
+      final onlyFav = Gdey037z03();
+      SharedPreferences.setMockInitialValues({
+        DisplayFavoritesProvider.storageKey: [
+          DisplayFavoritesProvider.idFor(onlyFav),
+        ],
+      });
+
+      final realPrefs = await SharedPreferences.getInstance();
+      final writeGate = Completer<void>();
+      final gatedPrefs = _GatedWritePrefs(realPrefs, writeGate);
+      final favorites = DisplayFavoritesProvider(
+        prefsProvider: () async => gatedPrefs,
+      );
+      await favorites.loadFavorites();
+
+      await tester.pumpWidget(buildScreen(favoritesProvider: favorites));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Show favorites only'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DisplayCard), findsOneWidget);
+
+      await tester.longPress(cardFor(onlyFav));
+      // Pump a frame while the write is still blocked so the sliver item unmounts
+      // and transitions to the empty-favorites state before persistence completes.
+      await tester.pump();
+      expect(find.text('No favorite displays yet'), findsOneWidget);
+
+      writeGate.complete();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Removed ${onlyFav.name} from favorites'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
+        'does not show feedback or crash if screen is disposed while toggle is in flight',
+        (tester) async {
+      final targetDisplay = Gdey037z03();
+      final realPrefs = await SharedPreferences.getInstance();
+      final writeGate = Completer<void>();
+      final gatedPrefs = _GatedWritePrefs(realPrefs, writeGate);
+      final favorites = DisplayFavoritesProvider(
+        prefsProvider: () async => gatedPrefs,
+      );
+      await favorites.loadFavorites();
+
+      await tester.pumpWidget(buildScreen(favoritesProvider: favorites));
+      await tester.pumpAndSettle();
+
+      await scrollToCard(tester, targetDisplay);
+      await tester.longPress(cardFor(targetDisplay));
+      await tester.pump();
+
+      // Dispose the screen before persistence finishes.
+      await tester.pumpWidget(const SizedBox.shrink());
+      writeGate.complete();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'unmounting fallback screen before async load completes does not throw disposed-notifier errors',
+        (tester) async {
+      await tester.pumpWidget(buildScreen());
+      // Unmount immediately before any microtasks/async load settle.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
     });
 
     testWidgets(

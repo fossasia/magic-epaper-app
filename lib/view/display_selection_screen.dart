@@ -315,12 +315,11 @@ class _DisplaySelectionScreenState extends State<DisplaySelectionScreen> {
   }
 
   Future<void> _onLongPress(
-    BuildContext context,
     DisplayDevice display,
     AppLocalizations appLocalizations,
   ) async {
     final result = await _favoritesProvider!.toggleFavorite(display);
-    if (!context.mounted) return;
+    if (!mounted) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     messenger?.hideCurrentSnackBar();
     final message = result.persisted
@@ -419,7 +418,7 @@ class _DisplaySelectionScreenState extends State<DisplaySelectionScreen> {
               TextButton(
                 onPressed: () => setState(() => _showFavoritesOnly = false),
                 style: TextButton.styleFrom(foregroundColor: colorAccent),
-                child: Text(appLocalizations.showAllDisplays),
+                child: Text(appLocalizations.turnOffFavoritesFilter),
               ),
             ],
           ),
@@ -629,9 +628,7 @@ class _DisplaySelectionScreenState extends State<DisplaySelectionScreen> {
                                               onTap: () =>
                                                   _onTap(context, display),
                                               onLongPress: () => _onLongPress(
-                                                  context,
-                                                  display,
-                                                  appLocalizations),
+                                                  display, appLocalizations),
                                             );
                                           },
                                           childCount: grouped[brand]!.length,
