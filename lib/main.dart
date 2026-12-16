@@ -5,6 +5,7 @@ import 'package:magicepaperapp/provider/getitlocator.dart';
 import 'package:magicepaperapp/provider/image_loader.dart';
 import 'package:magicepaperapp/provider/locale_provider.dart';
 import 'package:magicepaperapp/provider/developer_options_provider.dart';
+import 'package:magicepaperapp/provider/display_favorites_provider.dart';
 import 'package:magicepaperapp/view/about_us_screen.dart';
 import 'package:magicepaperapp/view/buy_badge_screen.dart';
 import 'package:magicepaperapp/view/faq_screen.dart';
@@ -30,6 +31,9 @@ Future<void> main() async {
   final developerOptionsProvider = DeveloperOptionsProvider();
   await developerOptionsProvider.loadSaved();
 
+  final displayFavoritesProvider = DisplayFavoritesProvider();
+  await displayFavoritesProvider.loadFavorites();
+
   runApp(
     MultiProvider(
       providers: [
@@ -38,6 +42,9 @@ Future<void> main() async {
         ChangeNotifierProvider<LocaleProvider>.value(value: localeProvider),
         ChangeNotifierProvider<DeveloperOptionsProvider>.value(
           value: developerOptionsProvider,
+        ),
+        ChangeNotifierProvider<DisplayFavoritesProvider>.value(
+          value: displayFavoritesProvider,
         ),
       ],
       child: const MyApp(),
