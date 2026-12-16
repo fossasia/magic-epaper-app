@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Tristate;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
@@ -260,7 +261,9 @@ void main() {
       );
       expect(navigatorObserver.pushedRoutes.length, equals(initialRoutes));
 
-      // Recreate provider to verify persistence across sessions.
+      // Reload SharedPreferences from the backing store before creating a new
+      // provider so we do not only read the process-wide in-memory cache.
+      await (await SharedPreferences.getInstance()).reload();
       final reloaded = DisplayFavoritesProvider();
       await reloaded.loadFavorites();
       expect(reloaded.isFavorite(targetDisplay), isTrue);
@@ -681,6 +684,152 @@ void main() {
       expect(() => providerB.addListener(() {}), returnsNormally);
       providerA.dispose();
       providerB.dispose();
+    });
+
+    testWidgets(
+        'suppresses snackbar feedback if active favoritesProvider is replaced while save is in flight',
+        (tester) async {
+      final targetDisplay = Gdey037z03();
+      final realPrefs = await SharedPreferences.getInstance();
+      final writeGate = Completer<void>();
+      final gatedPrefs = _GatedWritePrefs(realPrefs, writeGate);
+      final providerA = DisplayFavoritesProvider(
+        prefsProvider: () async => gatedPrefs,
+      );
+      await providerA.loadFavorites();
+
+      final providerB = DisplayFavoritesProvider();
+      await providerB.loadFavorites();
+
+      await tester.pumpWidget(buildScreen(favoritesProvider: providerA));
+      await tester.pumpAndSettle();
+
+      await scrollToCard(tester, targetDisplay);
+      await tester.longPress(cardFor(targetDisplay));
+      await tester.pump();
+
+      // Switch active provider from A to B while providerA's save is pending.
+      await tester.pumpWidget(buildScreen(favoritesProvider: providerB));
+      await tester.pump();
+
+      writeGate.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets(
+        'shows retry UI instead of empty-favorites message when initial load fails, preserves filters, and recovers on Retry',
+        (tester) async {
+      final fossasiaFav = Gdey037z03();
+      final waveshareFav = Waveshare2in13();
+      SharedPreferences.setMockInitialValues({
+        DisplayFavoritesProvider.storageKey: [
+          DisplayFavoritesProvider.idFor(fossasiaFav),
+          DisplayFavoritesProvider.idFor(waveshareFav),
+        ],
+      });
+
+      final realPrefs = await SharedPreferences.getInstance();
+      var shouldFail = true;
+      final favorites = DisplayFavoritesProvider(
+        prefsProvider: () async {
+          if (shouldFail) {
+            throw Exception('Transient storage failure');
+          }
+          return realPrefs;
+        },
+      );
+      await favorites.loadFavorites();
+      expect(favorites.isLoaded, isFalse);
+
+      await tester.pumpWidget(buildScreen(favoritesProvider: favorites));
+      await tester.pumpAndSettle();
+
+      // Enable Brand: Waveshare + Favorites filter.
+      await tester.tap(find.byTooltip('Filters'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Brand'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waveshare'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Favorites'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show favorites only'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('No favorite displays yet'), findsNothing);
+      expect(find.text('Could not load favorite displays'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.text('Turn off Favorites filter'), findsOneWidget);
+
+      // Recover storage and tap Retry; Waveshare filter stays intact.
+      shouldFail = false;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Could not load favorite displays'), findsNothing);
+      expect(cardFor(waveshareFav), findsOneWidget);
+      expect(cardFor(fossasiaFav), findsNothing);
+    });
+
+    testWidgets(
+        'shows loading indicator while favorites filter is active before initial load finishes',
+        (tester) async {
+      final loadGate = Completer<SharedPreferences>();
+      final realPrefs = await SharedPreferences.getInstance();
+      final favorites = DisplayFavoritesProvider(
+        prefsProvider: () => loadGate.future,
+      );
+      unawaited(favorites.loadFavorites());
+
+      await tester.pumpWidget(buildScreen(favoritesProvider: favorites));
+      await tester.pump();
+
+      await tester.tap(find.byTooltip('Show favorites only'));
+      await tester.pump();
+
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('No favorite displays yet'), findsNothing);
+
+      loadGate.complete(realPrefs);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('No favorite displays yet'), findsOneWidget);
+    });
+
+    testWidgets('exposes toggled semantics on the AppBar Favorites button',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        final favorites = DisplayFavoritesProvider();
+        await favorites.loadFavorites();
+
+        await tester.pumpWidget(buildScreen(favoritesProvider: favorites));
+        await tester.pumpAndSettle();
+
+        final buttonFinder = find.byTooltip('Show favorites only');
+        final initialData =
+            tester.getSemantics(buttonFinder).getSemanticsData();
+        expect(initialData.flagsCollection.isToggled, Tristate.isFalse);
+
+        await tester.tap(buttonFinder);
+        await tester.pumpAndSettle();
+
+        final activeData = tester.getSemantics(buttonFinder).getSemanticsData();
+        expect(activeData.flagsCollection.isToggled, Tristate.isTrue);
+
+        await tester.tap(buttonFinder);
+        await tester.pumpAndSettle();
+
+        final resetData = tester.getSemantics(buttonFinder).getSemanticsData();
+        expect(resetData.flagsCollection.isToggled, Tristate.isFalse);
+      } finally {
+        semantics.dispose();
+      }
     });
   });
 }

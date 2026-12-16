@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:magicepaperapp/image_library/provider/image_library_provider.dart';
 import 'package:magicepaperapp/l10n/app_localizations.dart';
@@ -32,7 +34,7 @@ Future<void> main() async {
   await developerOptionsProvider.loadSaved();
 
   final displayFavoritesProvider = DisplayFavoritesProvider();
-  await displayFavoritesProvider.loadFavorites();
+  unawaited(displayFavoritesProvider.loadFavorites());
 
   runApp(
     MultiProvider(

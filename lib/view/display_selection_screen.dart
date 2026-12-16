@@ -318,8 +318,10 @@ class _DisplaySelectionScreenState extends State<DisplaySelectionScreen> {
     DisplayDevice display,
     AppLocalizations appLocalizations,
   ) async {
-    final result = await _favoritesProvider!.toggleFavorite(display);
-    if (!mounted) return;
+    final provider = _favoritesProvider;
+    if (provider == null) return;
+    final result = await provider.toggleFavorite(display);
+    if (!mounted || !identical(_favoritesProvider, provider)) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     messenger?.hideCurrentSnackBar();
     final message = result.persisted
@@ -382,6 +384,57 @@ class _DisplaySelectionScreenState extends State<DisplaySelectionScreen> {
 
   Widget _buildEmptyState(AppLocalizations appLocalizations) {
     final favorites = _favoritesProvider!;
+    if (_showFavoritesOnly && !favorites.isLoaded) {
+      if (favorites.isLoading) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Dimens.spacingXl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.star_border,
+                size: 48,
+                color: mdGrey400,
+              ),
+              const SizedBox(height: Dimens.spacingM),
+              Text(
+                appLocalizations.favoritesLoadFailed,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: colorBlack87,
+                  fontSize: Dimens.fontSizeL,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: Dimens.spacingS),
+              Text(
+                appLocalizations.favoritesLoadFailedHint,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: grey600,
+                  fontSize: Dimens.fontSizeM,
+                ),
+              ),
+              const SizedBox(height: Dimens.spacingM),
+              ElevatedButton(
+                onPressed: favorites.loadFavorites,
+                child: Text(appLocalizations.retry),
+              ),
+              const SizedBox(height: Dimens.spacingS),
+              TextButton(
+                onPressed: () => setState(() => _showFavoritesOnly = false),
+                style: TextButton.styleFrom(foregroundColor: colorAccent),
+                child: Text(appLocalizations.turnOffFavoritesFilter),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     final hasAnyFavoriteDisplay = displays.any(favorites.isFavorite);
     if (_showFavoritesOnly && !hasAnyFavoriteDisplay) {
       return Center(
@@ -466,9 +519,12 @@ class _DisplaySelectionScreenState extends State<DisplaySelectionScreen> {
               toolbarHeight: 70,
               actions: [
                 IconButton(
-                  icon: Icon(
-                    _showFavoritesOnly ? Icons.star : Icons.star_border,
-                    color: _showFavoritesOnly ? Colors.amber : colorWhite,
+                  icon: Semantics(
+                    toggled: _showFavoritesOnly,
+                    child: Icon(
+                      _showFavoritesOnly ? Icons.star : Icons.star_border,
+                      color: _showFavoritesOnly ? Colors.amber : colorWhite,
+                    ),
                   ),
                   tooltip: appLocalizations.showFavoritesOnly,
                   onPressed: () {

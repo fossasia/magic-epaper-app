@@ -21,11 +21,16 @@ class FavoriteToggleResult {
 /// Persists and manages the user's favorite ePaper display identifiers.
 class DisplayFavoritesProvider with ChangeNotifier {
   static const String storageKey = 'favorite_displays';
+  static const Duration defaultStorageTimeout = Duration(seconds: 10);
 
   final Future<SharedPreferences> Function() _prefsProvider;
+  final Duration _loadTimeout;
+  final Duration _writeTimeout;
 
   Set<String> _favoriteIds = <String>{};
   bool _isLoaded = false;
+  bool _isLoading = false;
+  bool _hasLoadError = false;
   bool _isDisposed = false;
   bool _clearedBeforeLoad = false;
   bool _hasUnpersistedChanges = false;
@@ -33,18 +38,33 @@ class DisplayFavoritesProvider with ChangeNotifier {
   int _mutationSeq = 0;
   int _pendingWrites = 0;
   int _pendingDeferredOps = 0;
+  Object? _activeLoadToken;
   Future<bool>? _loadFuture;
   Future<void> _writeQueue = Future<void>.value();
 
   DisplayFavoritesProvider({
     Future<SharedPreferences> Function()? prefsProvider,
-  }) : _prefsProvider = prefsProvider ?? SharedPreferences.getInstance;
+    Duration loadTimeout = defaultStorageTimeout,
+    Duration writeTimeout = defaultStorageTimeout,
+  })  : _prefsProvider = prefsProvider ?? SharedPreferences.getInstance,
+        _loadTimeout = loadTimeout,
+        _writeTimeout = writeTimeout;
 
   /// Returns an unmodifiable view of the stored favorite display IDs.
   Set<String> get favoriteIds => Set.unmodifiable(_favoriteIds);
 
   /// Whether initial loading from local storage has completed successfully.
   bool get isLoaded => _isLoaded;
+
+  /// Whether an initial or retry load from local storage is currently in flight.
+  bool get isLoading => _isLoading;
+
+  /// Whether the most recent load attempt failed or timed out without succeeding.
+  bool get hasLoadError => _hasLoadError;
+
+  /// Number of deferred pre-load operations currently queued ahead of load completion.
+  @visibleForTesting
+  int get pendingDeferredOpsCount => _pendingDeferredOps;
 
   /// Stable, unique identifier for a [DisplayDevice] across brands.
   ///
@@ -75,35 +95,71 @@ class DisplayFavoritesProvider with ChangeNotifier {
   /// Loads favorite display IDs from [SharedPreferences].
   ///
   /// Safely ignores missing, empty, or malformed stored data, and remains
-  /// retryable if reading from storage fails.
-  Future<void> loadFavorites() async {
-    await _ensureLoaded();
-  }
+  /// retryable if reading from storage fails or times out.
+  Future<bool> loadFavorites() => _ensureLoaded();
 
   Future<bool> _ensureLoaded() {
     if (_isLoaded) return Future<bool>.value(true);
-    return _loadFuture ??= _performLoad();
+    final existing = _loadFuture;
+    if (existing != null) return existing;
+    final attempt = _performLoad();
+    if (_isLoading) {
+      _loadFuture = attempt;
+    }
+    return attempt;
+  }
+
+  Future<Set<String>> _readStoredIds() async {
+    final prefs = await _prefsProvider();
+    final raw = prefs.get(storageKey);
+    return _parseStoredIds(raw);
   }
 
   Future<bool> _performLoad() async {
     final startEpoch = _clearEpoch;
-    try {
-      final prefs = await _prefsProvider();
-      final raw = prefs.get(storageKey);
-      final loadedIds = _parseStoredIds(raw);
+    final token = Object();
+    _activeLoadToken = token;
+    final hadError = _hasLoadError;
+    _isLoading = true;
+    _hasLoadError = false;
+    if (hadError) {
+      Future<void>.microtask(() {
+        if (!_isDisposed && identical(_activeLoadToken, token) && _isLoading) {
+          _notifyIfNotDisposed();
+        }
+      });
+    }
 
-      if (_isDisposed) return false;
+    try {
+      final readFuture = _readStoredIds();
+      // Detach unhandled late errors if a hung storage future fails after timeout.
+      readFuture.ignore();
+      final loadedIds = await readFuture.timeout(_loadTimeout);
+
+      if (_isDisposed || !identical(_activeLoadToken, token)) {
+        return false;
+      }
 
       final wasCleared = _clearedBeforeLoad || _clearEpoch != startEpoch;
-      if (!wasCleared) {
+      if (!wasCleared && !_isLoaded) {
         _favoriteIds = loadedIds;
       }
       _isLoaded = true;
+      _isLoading = false;
+      _hasLoadError = false;
       _notifyIfNotDisposed();
       return true;
     } catch (error) {
-      // Allow a later operation or loadFavorites() call to retry loading.
-      _loadFuture = null;
+      // Allow a later operation or loadFavorites() call to retry loading,
+      // unless a newer load attempt or clear has already superseded this token.
+      if (identical(_activeLoadToken, token)) {
+        _loadFuture = null;
+        _isLoading = false;
+        if (!_isLoaded) {
+          _hasLoadError = true;
+          _notifyIfNotDisposed();
+        }
+      }
       debugPrint('Error loading favorite displays: $error');
       return false;
     }
@@ -127,10 +183,11 @@ class DisplayFavoritesProvider with ChangeNotifier {
 
   /// Toggles the favorite state of [display] and persists an immutable snapshot.
   ///
-  /// When already loaded, updates in-memory state optimistically and queues the
-  /// snapshot for serialized persistence. Before initial loading completes (or
-  /// after a failed load), defers state calculation until storage loads so
-  /// pre-existing favorites are respected.
+  /// When already loaded, updates in-memory state optimistically, reserves the
+  /// write slot before notifying listeners, and queues the snapshot for
+  /// serialized persistence. Before initial loading completes (or after a failed
+  /// load), defers state calculation until storage loads so pre-existing
+  /// favorites are respected.
   Future<FavoriteToggleResult> toggleFavorite(DisplayDevice display) {
     final id = idFor(display);
     if (_isLoaded && _pendingDeferredOps == 0) {
@@ -142,19 +199,19 @@ class DisplayFavoritesProvider with ChangeNotifier {
       }
       final seq = ++_mutationSeq;
       _hasUnpersistedChanges = true;
-      _notifyIfNotDisposed();
-
       final snapshot = _favoriteIds.toList()..sort();
-      return _enqueueOperation<FavoriteToggleResult>(
+      final resultFuture = _enqueueOperation<FavoriteToggleResult>(
         fallbackValue: FavoriteToggleResult(
           isFavorite: added,
           persisted: false,
         ),
-        operation: () async {
+        operation: (_) async {
           final ok = await _writeSnapshot(snapshot, seq);
           return FavoriteToggleResult(isFavorite: added, persisted: ok);
         },
       );
+      _notifyIfNotDisposed();
+      return resultFuture;
     }
 
     final opEpoch = _clearEpoch;
@@ -164,11 +221,23 @@ class DisplayFavoritesProvider with ChangeNotifier {
         isFavorite: _favoriteIds.contains(id),
         persisted: false,
       ),
-      operation: () async {
+      operation: (isTimedOut) async {
         var deferredCounted = true;
         try {
+          if (isTimedOut() || _isDisposed || opEpoch != _clearEpoch) {
+            deferredCounted = false;
+            _pendingDeferredOps--;
+            return FavoriteToggleResult(
+              isFavorite: _favoriteIds.contains(id),
+              persisted: false,
+            );
+          }
+
           final loaded = await _ensureLoaded();
-          if (!loaded || _isDisposed || opEpoch != _clearEpoch) {
+          if (!loaded ||
+              isTimedOut() ||
+              _isDisposed ||
+              opEpoch != _clearEpoch) {
             deferredCounted = false;
             _pendingDeferredOps--;
             return FavoriteToggleResult(
@@ -185,11 +254,11 @@ class DisplayFavoritesProvider with ChangeNotifier {
           }
           final seq = ++_mutationSeq;
           _hasUnpersistedChanges = true;
-          _notifyIfNotDisposed();
-
           final snapshot = _favoriteIds.toList()..sort();
           deferredCounted = false;
           _pendingDeferredOps--;
+          _notifyIfNotDisposed();
+
           final ok = await _writeSnapshot(snapshot, seq);
           return FavoriteToggleResult(isFavorite: added, persisted: ok);
         } finally {
@@ -216,25 +285,35 @@ class DisplayFavoritesProvider with ChangeNotifier {
       final changed = _favoriteIds.add(id);
       final seq = ++_mutationSeq;
       _hasUnpersistedChanges = true;
+      final snapshot = _favoriteIds.toList()..sort();
+      final resultFuture = _enqueueOperation<bool>(
+        fallbackValue: false,
+        operation: (_) => _writeSnapshot(snapshot, seq),
+      );
       if (changed) {
         _notifyIfNotDisposed();
       }
-      final snapshot = _favoriteIds.toList()..sort();
-      return _enqueueOperation<bool>(
-        fallbackValue: false,
-        operation: () => _writeSnapshot(snapshot, seq),
-      );
+      return resultFuture;
     }
 
     final opEpoch = _clearEpoch;
     _pendingDeferredOps++;
     return _enqueueOperation<bool>(
       fallbackValue: false,
-      operation: () async {
+      operation: (isTimedOut) async {
         var deferredCounted = true;
         try {
+          if (isTimedOut() || _isDisposed || opEpoch != _clearEpoch) {
+            deferredCounted = false;
+            _pendingDeferredOps--;
+            return false;
+          }
+
           final loaded = await _ensureLoaded();
-          if (!loaded || _isDisposed || opEpoch != _clearEpoch) {
+          if (!loaded ||
+              isTimedOut() ||
+              _isDisposed ||
+              opEpoch != _clearEpoch) {
             deferredCounted = false;
             _pendingDeferredOps--;
             return false;
@@ -247,12 +326,12 @@ class DisplayFavoritesProvider with ChangeNotifier {
           final changed = _favoriteIds.add(id);
           final seq = ++_mutationSeq;
           _hasUnpersistedChanges = true;
-          if (changed) {
-            _notifyIfNotDisposed();
-          }
           final snapshot = _favoriteIds.toList()..sort();
           deferredCounted = false;
           _pendingDeferredOps--;
+          if (changed) {
+            _notifyIfNotDisposed();
+          }
           return await _writeSnapshot(snapshot, seq);
         } finally {
           if (deferredCounted) {
@@ -278,25 +357,35 @@ class DisplayFavoritesProvider with ChangeNotifier {
       final changed = _favoriteIds.remove(id);
       final seq = ++_mutationSeq;
       _hasUnpersistedChanges = true;
+      final snapshot = _favoriteIds.toList()..sort();
+      final resultFuture = _enqueueOperation<bool>(
+        fallbackValue: false,
+        operation: (_) => _writeSnapshot(snapshot, seq),
+      );
       if (changed) {
         _notifyIfNotDisposed();
       }
-      final snapshot = _favoriteIds.toList()..sort();
-      return _enqueueOperation<bool>(
-        fallbackValue: false,
-        operation: () => _writeSnapshot(snapshot, seq),
-      );
+      return resultFuture;
     }
 
     final opEpoch = _clearEpoch;
     _pendingDeferredOps++;
     return _enqueueOperation<bool>(
       fallbackValue: false,
-      operation: () async {
+      operation: (isTimedOut) async {
         var deferredCounted = true;
         try {
+          if (isTimedOut() || _isDisposed || opEpoch != _clearEpoch) {
+            deferredCounted = false;
+            _pendingDeferredOps--;
+            return false;
+          }
+
           final loaded = await _ensureLoaded();
-          if (!loaded || _isDisposed || opEpoch != _clearEpoch) {
+          if (!loaded ||
+              isTimedOut() ||
+              _isDisposed ||
+              opEpoch != _clearEpoch) {
             deferredCounted = false;
             _pendingDeferredOps--;
             return false;
@@ -309,12 +398,12 @@ class DisplayFavoritesProvider with ChangeNotifier {
           final changed = _favoriteIds.remove(id);
           final seq = ++_mutationSeq;
           _hasUnpersistedChanges = true;
-          if (changed) {
-            _notifyIfNotDisposed();
-          }
           final snapshot = _favoriteIds.toList()..sort();
           deferredCounted = false;
           _pendingDeferredOps--;
+          if (changed) {
+            _notifyIfNotDisposed();
+          }
           return await _writeSnapshot(snapshot, seq);
         } finally {
           if (deferredCounted) {
@@ -336,13 +425,13 @@ class DisplayFavoritesProvider with ChangeNotifier {
     _favoriteIds = <String>{};
     final seq = ++_mutationSeq;
     _hasUnpersistedChanges = true;
-    _notifyIfNotDisposed();
 
-    return _enqueueOperation<bool>(
+    final resultFuture = _enqueueOperation<bool>(
       fallbackValue: false,
-      operation: () async {
-        if (_loadFuture != null && !_isLoaded) {
-          await _loadFuture;
+      operation: (_) async {
+        final pendingLoad = _loadFuture;
+        if (pendingLoad != null && !_isLoaded) {
+          await pendingLoad;
         }
         if (_isDisposed) return false;
         final prefs = await _prefsProvider();
@@ -352,14 +441,22 @@ class DisplayFavoritesProvider with ChangeNotifier {
           debugPrint('SharedPreferences.remove returned false');
           return false;
         }
+        final wasLoaded = _isLoaded;
         _isLoaded = true;
+        _isLoading = false;
+        _hasLoadError = false;
         _clearedBeforeLoad = false;
         if (_mutationSeq == seq) {
           _hasUnpersistedChanges = false;
         }
+        if (!wasLoaded) {
+          _notifyIfNotDisposed();
+        }
         return true;
       },
     );
+    _notifyIfNotDisposed();
+    return resultFuture;
   }
 
   Future<bool> _writeSnapshot(List<String> sortedIds, int targetSeq) async {
@@ -378,19 +475,37 @@ class DisplayFavoritesProvider with ChangeNotifier {
 
   Future<T> _enqueueOperation<T>({
     required T fallbackValue,
-    required Future<T> Function() operation,
+    required Future<T> Function(bool Function() isTimedOut) operation,
   }) {
     _pendingWrites++;
     final completer = Completer<T>();
+    var timedOut = false;
+    final timeoutTimer = Timer(_writeTimeout, () {
+      if (!completer.isCompleted) {
+        timedOut = true;
+        _hasUnpersistedChanges = true;
+        debugPrint('Timed out saving favorite displays');
+        completer.complete(fallbackValue);
+      }
+    });
+
     _writeQueue = _writeQueue.then((_) async {
       try {
-        final result = await operation();
-        completer.complete(result);
+        final opFuture = operation(() => timedOut);
+        // Detach unhandled errors in case a wedged native write fails after timeout.
+        opFuture.ignore();
+        final result = await opFuture;
+        if (!timedOut && !completer.isCompleted) {
+          completer.complete(result);
+        }
       } catch (error) {
         _hasUnpersistedChanges = true;
         debugPrint('Error saving favorite displays: $error');
-        completer.complete(fallbackValue);
+        if (!timedOut && !completer.isCompleted) {
+          completer.complete(fallbackValue);
+        }
       } finally {
+        timeoutTimer.cancel();
         _pendingWrites--;
       }
     });

@@ -14,6 +14,7 @@ class _ControllablePrefs implements SharedPreferences {
   Future<void> Function(List<String> value)? onSetStringList;
   Future<bool?> Function(int callIndex, List<String> value)?
       onSetStringListIndexed;
+  void Function(int callIndex)? onAfterSetStringListIndexed;
   Future<void> Function()? onRemove;
   int _setStringListCallCount = 0;
 
@@ -31,10 +32,13 @@ class _ControllablePrefs implements SharedPreferences {
     if (onSetStringListIndexed != null) {
       final overrideResult = await onSetStringListIndexed!(callIndex, value);
       if (overrideResult == false) {
+        onAfterSetStringListIndexed?.call(callIndex);
         return false;
       }
       if (overrideResult == true) {
-        return _delegate.setStringList(key, value);
+        final result = await _delegate.setStringList(key, value);
+        onAfterSetStringListIndexed?.call(callIndex);
+        return result;
       }
     }
     if (onSetStringList != null) {
@@ -43,7 +47,9 @@ class _ControllablePrefs implements SharedPreferences {
     if (!nextSetStringListResult) {
       return false;
     }
-    return _delegate.setStringList(key, value);
+    final result = await _delegate.setStringList(key, value);
+    onAfterSetStringListIndexed?.call(callIndex);
+    return result;
   }
 
   @override
@@ -450,11 +456,22 @@ void main() {
       final loadFuture = provider.loadFavorites();
       final firstToggle = provider.toggleFavorite(displayA);
 
-      // Complete loading, then immediately invoke toggleFavorite(B) before
-      // the deferred toggleFavorite(A) drains from _writeQueue.
+      // Issue toggleFavorite(B) inside the one-shot notification where isLoaded
+      // first flips to true, before deferred toggleFavorite(A) can drain.
+      late final Future<FavoriteToggleResult> secondToggle;
+      var triggeredSecond = false;
+      void onLoadedNotify() {
+        if (!triggeredSecond && provider.isLoaded) {
+          triggeredSecond = true;
+          provider.removeListener(onLoadedNotify);
+          secondToggle = provider.toggleFavorite(displayB);
+        }
+      }
+
+      provider.addListener(onLoadedNotify);
       loadGate.complete(controllable);
       await loadFuture;
-      final secondToggle = provider.toggleFavorite(displayB);
+      expect(triggeredSecond, isTrue);
 
       final results = await Future.wait([firstToggle, secondToggle]);
 
@@ -826,6 +843,420 @@ void main() {
       final reloaded = DisplayFavoritesProvider();
       await reloaded.loadFavorites();
       expect(reloaded.isFavorite(display), isFalse);
+    });
+
+    test(
+        'remains retryable when prefsProvider throws synchronously on initial load',
+        () async {
+      final saved = Gdey037z03();
+      SharedPreferences.setMockInitialValues({
+        DisplayFavoritesProvider.storageKey: [
+          DisplayFavoritesProvider.idFor(saved),
+        ],
+      });
+
+      final realPrefs = await SharedPreferences.getInstance();
+      var callCount = 0;
+      final provider = DisplayFavoritesProvider(
+        prefsProvider: () {
+          callCount++;
+          if (callCount == 1) {
+            throw StateError('Synchronous storage error');
+          }
+          return Future<SharedPreferences>.value(realPrefs);
+        },
+      );
+
+      final firstAttempt = await provider.loadFavorites();
+      expect(firstAttempt, isFalse);
+      expect(provider.isLoaded, isFalse);
+      expect(provider.hasLoadError, isTrue);
+      expect(callCount, 1);
+
+      final secondAttempt = await provider.loadFavorites();
+      expect(secondAttempt, isTrue);
+      expect(provider.isLoaded, isTrue);
+      expect(provider.hasLoadError, isFalse);
+      expect(callCount, 2);
+      expect(provider.isFavorite(saved), isTrue);
+    });
+
+    test(
+        'reserves clearFavorites write order before notifying listener that calls addFavorite(B)',
+        () async {
+      final saved = Gdey037z03();
+      final addedInListener = Waveshare2in13();
+      SharedPreferences.setMockInitialValues({
+        DisplayFavoritesProvider.storageKey: [
+          DisplayFavoritesProvider.idFor(saved),
+        ],
+      });
+
+      final realPrefs = await SharedPreferences.getInstance();
+      final provider = DisplayFavoritesProvider();
+      await provider.loadFavorites();
+
+      Future<bool>? listenerAddFuture;
+      void listener() {
+        if (listenerAddFuture == null && provider.favoriteIds.isEmpty) {
+          provider.removeListener(listener);
+          listenerAddFuture = provider.addFavorite(addedInListener);
+        }
+      }
+
+      provider.addListener(listener);
+      final cleared = await provider.clearFavorites();
+      expect(cleared, isTrue);
+      expect(await listenerAddFuture!, isTrue);
+
+      expect(provider.isFavorite(saved), isFalse);
+      expect(provider.isFavorite(addedInListener), isTrue);
+      expect(await provider.addFavorite(addedInListener), isTrue);
+
+      await realPrefs.reload();
+      final reloaded = DisplayFavoritesProvider();
+      await reloaded.loadFavorites();
+      expect(reloaded.isFavorite(saved), isFalse);
+      expect(reloaded.isFavorite(addedInListener), isTrue);
+    });
+
+    test(
+        'reserves toggleFavorite write order before notifying listener that calls another mutation',
+        () async {
+      final displayA = Gdey037z03();
+      final displayB = Waveshare2in13();
+      final realPrefs = await SharedPreferences.getInstance();
+      final controllable = _ControllablePrefs(realPrefs);
+      final recordedPayloads = <List<String>>[];
+      controllable.onSetStringList = (value) async {
+        recordedPayloads.add(List<String>.from(value));
+      };
+
+      final provider = DisplayFavoritesProvider(
+        prefsProvider: () async => controllable,
+      );
+      await provider.loadFavorites();
+
+      Future<FavoriteToggleResult>? listenerToggleFuture;
+      void listener() {
+        if (listenerToggleFuture == null && provider.isFavorite(displayA)) {
+          provider.removeListener(listener);
+          listenerToggleFuture = provider.toggleFavorite(displayB);
+        }
+      }
+
+      provider.addListener(listener);
+      final firstResult = await provider.toggleFavorite(displayA);
+      final secondResult = await listenerToggleFuture!;
+
+      expect(firstResult.isFavorite, isTrue);
+      expect(firstResult.persisted, isTrue);
+      expect(secondResult.isFavorite, isTrue);
+      expect(secondResult.persisted, isTrue);
+
+      final expectedBoth = [
+        DisplayFavoritesProvider.idFor(displayA),
+        DisplayFavoritesProvider.idFor(displayB),
+      ]..sort();
+      expect(
+        recordedPayloads,
+        equals([
+          [DisplayFavoritesProvider.idFor(displayA)],
+          expectedBoth,
+        ]),
+      );
+
+      await realPrefs.reload();
+      final reloaded = DisplayFavoritesProvider();
+      await reloaded.loadFavorites();
+      expect(reloaded.favoriteIds, equals(expectedBoth.toSet()));
+    });
+
+    test(
+        'notifies listeners when clearFavorites transitions isLoaded from false to true after failed load',
+        () async {
+      final realPrefs = await SharedPreferences.getInstance();
+      var shouldFailRead = true;
+      final provider = DisplayFavoritesProvider(
+        prefsProvider: () async {
+          if (shouldFailRead) {
+            throw Exception('Initial read failed');
+          }
+          return realPrefs;
+        },
+      );
+
+      expect(await provider.loadFavorites(), isFalse);
+      expect(provider.isLoaded, isFalse);
+
+      final notifiedStates = <List<bool>>[];
+      provider.addListener(() {
+        notifiedStates.add([provider.isLoaded, provider.hasLoadError]);
+      });
+
+      shouldFailRead = false;
+      expect(await provider.clearFavorites(), isTrue);
+      expect(
+        notifiedStates,
+        equals([
+          [false, true],
+          [true, false],
+        ]),
+      );
+
+      // Subsequent clear when already loaded emits only the immediate clear notify.
+      notifiedStates.clear();
+      expect(await provider.clearFavorites(), isTrue);
+      expect(
+        notifiedStates,
+        equals([
+          [true, false],
+        ]),
+      );
+    });
+
+    test(
+        'times out hung initial load without hanging caller, recovers on retry, and ignores stale completion',
+        () async {
+      final stale = Gdey037z03();
+      final fresh = Waveshare2in13();
+
+      final hungCompleter = Completer<SharedPreferences>();
+      SharedPreferences.setMockInitialValues({
+        DisplayFavoritesProvider.storageKey: [
+          DisplayFavoritesProvider.idFor(fresh),
+        ],
+      });
+      final freshPrefs = await SharedPreferences.getInstance();
+
+      var callCount = 0;
+      final provider = DisplayFavoritesProvider(
+        loadTimeout: const Duration(milliseconds: 30),
+        prefsProvider: () {
+          callCount++;
+          if (callCount == 1) {
+            return hungCompleter.future;
+          }
+          return Future<SharedPreferences>.value(freshPrefs);
+        },
+      );
+
+      expect(await provider.loadFavorites(), isFalse);
+      expect(provider.isLoaded, isFalse);
+      expect(provider.isLoading, isFalse);
+      expect(provider.hasLoadError, isTrue);
+
+      // Retry succeeds once storage recovers.
+      expect(await provider.loadFavorites(), isTrue);
+      expect(provider.isLoaded, isTrue);
+      expect(provider.hasLoadError, isFalse);
+      expect(provider.isFavorite(fresh), isTrue);
+
+      // Late completion of the timed-out load attempt does not overwrite state.
+      SharedPreferences.setMockInitialValues({
+        DisplayFavoritesProvider.storageKey: [
+          DisplayFavoritesProvider.idFor(stale),
+        ],
+      });
+      final stalePrefs = await SharedPreferences.getInstance();
+      hungCompleter.complete(stalePrefs);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      expect(provider.isFavorite(stale), isFalse);
+      expect(provider.isFavorite(fresh), isTrue);
+    });
+
+    test(
+        'times out hung write without overlapping writes, then preserves newer snapshot once unblocked',
+        () async {
+      final displayA = Gdey037z03();
+      final displayB = Waveshare2in13();
+      final realPrefs = await SharedPreferences.getInstance();
+      final controllable = _ControllablePrefs(realPrefs);
+      final firstWriteStarted = Completer<void>();
+      final firstWriteGate = Completer<void>();
+      final secondWriteDone = Completer<void>();
+      final recordedPayloads = <List<String>>[];
+
+      controllable.onSetStringListIndexed = (callIndex, value) async {
+        if (callIndex == 1) {
+          firstWriteStarted.complete();
+          await firstWriteGate.future;
+        }
+        recordedPayloads.add(List<String>.from(value));
+        return true;
+      };
+      controllable.onAfterSetStringListIndexed = (callIndex) {
+        if (callIndex == 2 && !secondWriteDone.isCompleted) {
+          secondWriteDone.complete();
+        }
+      };
+
+      final provider = DisplayFavoritesProvider(
+        writeTimeout: const Duration(milliseconds: 30),
+        prefsProvider: () async => controllable,
+      );
+      await provider.loadFavorites();
+
+      final op1Future = provider.toggleFavorite(displayA);
+      await firstWriteStarted.future;
+      final op2Future = provider.toggleFavorite(displayB);
+
+      // Both callers fail within the timeout instead of hanging, while write #2
+      // waits behind wedged write #1 rather than overlapping.
+      final op1Result = await op1Future;
+      final op2Result = await op2Future;
+      expect(op1Result.isFavorite, isTrue);
+      expect(op1Result.persisted, isFalse);
+      expect(op2Result.isFavorite, isTrue);
+      expect(op2Result.persisted, isFalse);
+      expect(recordedPayloads, isEmpty);
+
+      // Unblocking the stalled native write drains the queue in FIFO order so
+      // the newer [displayA, displayB] snapshot overwrites [displayA].
+      firstWriteGate.complete();
+      await secondWriteDone.future;
+      await Future<void>.delayed(Duration.zero);
+
+      final expectedBoth = [
+        DisplayFavoritesProvider.idFor(displayA),
+        DisplayFavoritesProvider.idFor(displayB),
+      ]..sort();
+      expect(
+        recordedPayloads,
+        equals([
+          [DisplayFavoritesProvider.idFor(displayA)],
+          expectedBoth,
+        ]),
+      );
+
+      // Subsequent addFavorite(displayB) now recognizes the clean persisted state.
+      expect(await provider.addFavorite(displayB), isTrue);
+      expect(recordedPayloads, hasLength(2));
+
+      await realPrefs.reload();
+      final reloaded = DisplayFavoritesProvider();
+      await reloaded.loadFavorites();
+      expect(reloaded.favoriteIds, equals(expectedBoth.toSet()));
+    });
+
+    test(
+        'aborts deferred toggleFavorite/addFavorite/removeFavorite after write timeout without mutating state when load later completes',
+        () async {
+      final initiallySaved = Gdey037z03();
+      final target = Waveshare2in13();
+
+      // 1. Timed-out deferred toggleFavorite: not added on late load completion.
+      SharedPreferences.setMockInitialValues({
+        DisplayFavoritesProvider.storageKey: [
+          DisplayFavoritesProvider.idFor(initiallySaved),
+        ],
+      });
+      var loadGate = Completer<SharedPreferences>();
+      var prefs = await SharedPreferences.getInstance();
+      var writeCalls = 0;
+
+      var provider = DisplayFavoritesProvider(
+        loadTimeout: const Duration(milliseconds: 200),
+        writeTimeout: const Duration(milliseconds: 30),
+        prefsProvider: () async {
+          final p = await loadGate.future;
+          final controllable = _ControllablePrefs(p);
+          controllable.onSetStringList = (_) async {
+            writeCalls++;
+          };
+          return controllable;
+        },
+      );
+      final toggleLoadFuture = provider.loadFavorites();
+      final timedOutToggle = await provider.toggleFavorite(target);
+      expect(timedOutToggle.isFavorite, isFalse);
+      expect(timedOutToggle.persisted, isFalse);
+
+      loadGate.complete(prefs);
+      await toggleLoadFuture;
+      await Future<void>.delayed(Duration.zero);
+
+      expect(provider.isLoaded, isTrue);
+      expect(provider.pendingDeferredOpsCount, 0);
+      expect(provider.isFavorite(initiallySaved), isTrue);
+      expect(provider.isFavorite(target), isFalse);
+      expect(writeCalls, 0);
+
+      // Normal deferred operation completing before timeout still works.
+      final freshProvider = DisplayFavoritesProvider(
+        loadTimeout: const Duration(milliseconds: 200),
+        writeTimeout: const Duration(milliseconds: 200),
+        prefsProvider: () async => prefs,
+      );
+      freshProvider.loadFavorites();
+      final okToggle = await freshProvider.toggleFavorite(target);
+      expect(okToggle.isFavorite, isTrue);
+      expect(okToggle.persisted, isTrue);
+      expect(freshProvider.pendingDeferredOpsCount, 0);
+
+      // 2. Timed-out deferred addFavorite: does not add on late load completion.
+      SharedPreferences.setMockInitialValues({});
+      prefs = await SharedPreferences.getInstance();
+      loadGate = Completer<SharedPreferences>();
+      writeCalls = 0;
+      provider = DisplayFavoritesProvider(
+        loadTimeout: const Duration(milliseconds: 200),
+        writeTimeout: const Duration(milliseconds: 30),
+        prefsProvider: () async {
+          final p = await loadGate.future;
+          final controllable = _ControllablePrefs(p);
+          controllable.onSetStringList = (_) async {
+            writeCalls++;
+          };
+          return controllable;
+        },
+      );
+      final addLoadFuture = provider.loadFavorites();
+      expect(await provider.addFavorite(target), isFalse);
+      loadGate.complete(prefs);
+      await addLoadFuture;
+      await Future<void>.delayed(Duration.zero);
+
+      expect(provider.pendingDeferredOpsCount, 0);
+      expect(provider.isFavorite(target), isFalse);
+      expect(writeCalls, 0);
+
+      // 3. Timed-out deferred removeFavorite: does not remove saved favorite on late completion.
+      SharedPreferences.setMockInitialValues({
+        DisplayFavoritesProvider.storageKey: [
+          DisplayFavoritesProvider.idFor(initiallySaved),
+        ],
+      });
+      prefs = await SharedPreferences.getInstance();
+      loadGate = Completer<SharedPreferences>();
+      writeCalls = 0;
+      provider = DisplayFavoritesProvider(
+        loadTimeout: const Duration(milliseconds: 200),
+        writeTimeout: const Duration(milliseconds: 30),
+        prefsProvider: () async {
+          final p = await loadGate.future;
+          final controllable = _ControllablePrefs(p);
+          controllable.onSetStringList = (_) async {
+            writeCalls++;
+          };
+          return controllable;
+        },
+      );
+      final removeLoadFuture = provider.loadFavorites();
+      expect(await provider.removeFavorite(initiallySaved), isFalse);
+      loadGate.complete(prefs);
+      await removeLoadFuture;
+      await Future<void>.delayed(Duration.zero);
+
+      expect(provider.pendingDeferredOpsCount, 0);
+      expect(provider.isFavorite(initiallySaved), isTrue);
+      expect(writeCalls, 0);
+
+      await prefs.reload();
+      final reloaded = DisplayFavoritesProvider();
+      await reloaded.loadFavorites();
+      expect(reloaded.isFavorite(initiallySaved), isTrue);
     });
   });
 }

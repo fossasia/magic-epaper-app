@@ -17,10 +17,12 @@
     The information that we request will be retained by us and used as described in this privacy policy.</p>
 
 <p><strong>Local Preferences</strong></p>
-<p>Favorite ePaper display selections are stored locally on your device using app preferences so the app can
-    remember your favorite displays and filter the display list. This preference data remains on your device and
-    is not uploaded to any server. You can remove a saved favorite at any time by long-pressing the favorited
-    display card on the Select Display screen, or by clearing the app's local storage.</p>
+<p>Favorite ePaper display selections are stored on your device using app preferences so the app can
+    remember your favorite displays and filter the display list. The app itself does not transmit favorite
+    selections to FOSSASIA or external servers; however, if device-level cloud backup features such as Android
+    Auto Backup are enabled on your device, local app preferences may be included in those device backups.
+    You can remove a saved favorite at any time by long-pressing the favorited display card on the Select
+    Display screen, or by clearing the app's local storage.</p>
 
 <p><strong>Log Data</strong></p>
 <p>We want to inform you that whenever you use our Service, in case of an error in the app we collect

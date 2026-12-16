@@ -1455,5 +1455,7 @@
   },
   "noFavoritesYet": "No favorite displays yet",
   "noFavoritesHint": "Long-press any display card to add it to your favorites.",
+  "favoritesLoadFailed": "Could not load favorite displays",
+  "favoritesLoadFailedHint": "Tap Retry to load your saved favorites again.",
   "turnOffFavoritesFilter": "Turn off Favorites filter"
 }
