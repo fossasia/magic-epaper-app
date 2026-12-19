@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:magicepaperapp/constants/dimens.dart';
 import 'package:magicepaperapp/l10n/app_localizations.dart';
 import 'package:magicepaperapp/provider/color_palette_provider.dart';
+import 'package:magicepaperapp/provider/display_favorites_provider.dart';
 import 'package:magicepaperapp/provider/getitlocator.dart';
 import 'package:magicepaperapp/utils/epd/brand.dart';
 import 'package:magicepaperapp/utils/epd/display_device.dart';
@@ -79,13 +80,14 @@ extension SortOptionLabel on SortOption {
   }
 }
 
-enum _FilterCategory { sort, brand, color, size, beta }
+enum _FilterCategory { sort, brand, favorites, color, size, beta }
 
 class _FilterResult {
   final SortOption sortOption;
   final Set<Brand> selectedBrands;
   final Set<ColorFilter> selectedColorFilters;
   final Set<String> selectedSizes;
+  final bool showFavoritesOnly;
   final bool showBeta;
 
   const _FilterResult({
@@ -93,12 +95,15 @@ class _FilterResult {
     required this.selectedBrands,
     required this.selectedColorFilters,
     required this.selectedSizes,
+    required this.showFavoritesOnly,
     required this.showBeta,
   });
 }
 
 class DisplaySelectionScreen extends StatefulWidget {
-  const DisplaySelectionScreen({super.key});
+  final DisplayFavoritesProvider? favoritesProvider;
+
+  const DisplaySelectionScreen({super.key, this.favoritesProvider});
 
   @override
   State<DisplaySelectionScreen> createState() => _DisplaySelectionScreenState();
@@ -157,16 +162,75 @@ class _DisplaySelectionScreenState extends State<DisplaySelectionScreen> {
   ];
 
   final ScrollController _scrollController = ScrollController();
+  DisplayFavoritesProvider? _ownedFavoritesProvider;
+  final Set<DisplayFavoritesProvider> _retiredOwnedProviders = {};
+  DisplayFavoritesProvider? _favoritesProvider;
 
   Set<Brand> _selectedBrands = {};
   Set<ColorFilter> _selectedColorFilters = {};
   Set<String> _selectedSizes = {};
   SortOption _sortOption = SortOption.sizeAsc;
+  bool _showFavoritesOnly = false;
   bool _showBeta = false;
+
+  void _resolveFavoritesProvider({required bool canDepend}) {
+    final injected = widget.favoritesProvider;
+    DisplayFavoritesProvider resolved;
+
+    if (injected != null) {
+      resolved = injected;
+      _retireOwnedProviderIfNeeded();
+    } else {
+      try {
+        resolved = Provider.of<DisplayFavoritesProvider>(
+          context,
+          listen: canDepend,
+        );
+        _retireOwnedProviderIfNeeded();
+      } on ProviderNotFoundException {
+        _ownedFavoritesProvider ??= DisplayFavoritesProvider()..loadFavorites();
+        resolved = _ownedFavoritesProvider!;
+      }
+    }
+
+    _favoritesProvider = resolved;
+  }
+
+  void _retireOwnedProviderIfNeeded() {
+    final owned = _ownedFavoritesProvider;
+    if (owned == null) return;
+    _ownedFavoritesProvider = null;
+    _retiredOwnedProviders.add(owned);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_retiredOwnedProviders.remove(owned)) {
+        owned.dispose();
+      }
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _resolveFavoritesProvider(canDepend: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant DisplaySelectionScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.favoritesProvider != oldWidget.favoritesProvider) {
+      _resolveFavoritesProvider(canDepend: false);
+    }
+  }
 
   @override
   void dispose() {
     _scrollController.dispose();
+    _ownedFavoritesProvider?.dispose();
+    _ownedFavoritesProvider = null;
+    for (final retired in _retiredOwnedProviders) {
+      retired.dispose();
+    }
+    _retiredOwnedProviders.clear();
     super.dispose();
   }
 
@@ -175,6 +239,7 @@ class _DisplaySelectionScreenState extends State<DisplaySelectionScreen> {
       _selectedColorFilters.isNotEmpty ||
       _selectedSizes.isNotEmpty ||
       _sortOption != SortOption.sizeAsc ||
+      _showFavoritesOnly ||
       _showBeta;
 
   double _sizeValue(DisplayDevice d) {
@@ -233,7 +298,9 @@ class _DisplaySelectionScreenState extends State<DisplaySelectionScreen> {
   }
 
   List<DisplayDevice> get _sortedFilteredDisplays {
+    final favorites = _favoritesProvider!;
     final filtered = displays.where((d) {
+      final favoriteOk = !_showFavoritesOnly || favorites.isFavorite(d);
       final brandOk =
           _selectedBrands.isEmpty || _selectedBrands.contains(d.brand);
       final colorOk = _selectedColorFilters.isEmpty ||
@@ -241,10 +308,33 @@ class _DisplaySelectionScreenState extends State<DisplaySelectionScreen> {
       final sizeOk =
           _selectedSizes.isEmpty || _selectedSizes.contains(_sizeOf(d));
       final betaOk = _showBeta || !d.isBeta;
-      return brandOk && colorOk && sizeOk && betaOk;
+      return favoriteOk && brandOk && colorOk && sizeOk && betaOk;
     }).toList();
     filtered.sort(_comparatorFor(_sortOption));
     return filtered;
+  }
+
+  Future<void> _onLongPress(
+    DisplayDevice display,
+    AppLocalizations appLocalizations,
+  ) async {
+    final provider = _favoritesProvider;
+    if (provider == null) return;
+    final result = await provider.toggleFavorite(display);
+    if (!mounted || !identical(_favoritesProvider, provider)) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    final message = result.persisted
+        ? (result.isFavorite
+            ? appLocalizations.addedToFavorites(display.name)
+            : appLocalizations.removedFromFavorites(display.name))
+        : appLocalizations.favoriteSaveFailed(display.name);
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   void _onTap(BuildContext context, DisplayDevice display) {
@@ -274,6 +364,7 @@ class _DisplaySelectionScreenState extends State<DisplaySelectionScreen> {
           selectedBrands: _selectedBrands,
           selectedColorFilters: _selectedColorFilters,
           selectedSizes: _selectedSizes,
+          showFavoritesOnly: _showFavoritesOnly,
           showBeta: _showBeta,
           availableSizes: _availableSizes,
         ),
@@ -285,195 +376,334 @@ class _DisplaySelectionScreenState extends State<DisplaySelectionScreen> {
         _selectedBrands = result.selectedBrands;
         _selectedColorFilters = result.selectedColorFilters;
         _selectedSizes = result.selectedSizes;
+        _showFavoritesOnly = result.showFavoritesOnly;
         _showBeta = result.showBeta;
       });
     }
   }
 
+  Widget _buildEmptyState(AppLocalizations appLocalizations) {
+    final favorites = _favoritesProvider!;
+    if (_showFavoritesOnly && !favorites.isLoaded) {
+      if (favorites.isLoading) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Dimens.spacingXl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.star_border,
+                size: 48,
+                color: mdGrey400,
+              ),
+              const SizedBox(height: Dimens.spacingM),
+              Text(
+                appLocalizations.favoritesLoadFailed,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: colorBlack87,
+                  fontSize: Dimens.fontSizeL,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: Dimens.spacingS),
+              Text(
+                appLocalizations.favoritesLoadFailedHint,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: grey600,
+                  fontSize: Dimens.fontSizeM,
+                ),
+              ),
+              const SizedBox(height: Dimens.spacingM),
+              ElevatedButton(
+                onPressed: favorites.loadFavorites,
+                child: Text(appLocalizations.retry),
+              ),
+              const SizedBox(height: Dimens.spacingS),
+              TextButton(
+                onPressed: () => setState(() => _showFavoritesOnly = false),
+                style: TextButton.styleFrom(foregroundColor: colorAccent),
+                child: Text(appLocalizations.turnOffFavoritesFilter),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final hasAnyFavoriteDisplay = displays.any(favorites.isFavorite);
+    if (_showFavoritesOnly && !hasAnyFavoriteDisplay) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Dimens.spacingXl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.star_border,
+                size: 48,
+                color: mdGrey400,
+              ),
+              const SizedBox(height: Dimens.spacingM),
+              Text(
+                appLocalizations.noFavoritesYet,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: colorBlack87,
+                  fontSize: Dimens.fontSizeL,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: Dimens.spacingS),
+              Text(
+                appLocalizations.noFavoritesHint,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: grey600,
+                  fontSize: Dimens.fontSizeM,
+                ),
+              ),
+              const SizedBox(height: Dimens.spacingM),
+              TextButton(
+                onPressed: () => setState(() => _showFavoritesOnly = false),
+                style: TextButton.styleFrom(foregroundColor: colorAccent),
+                child: Text(appLocalizations.turnOffFavoritesFilter),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Center(
+      child: Text(
+        appLocalizations.noResultsFound,
+        style: const TextStyle(color: mdGrey400, fontSize: Dimens.fontSizeL),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final appLocalizations = AppLocalizations.of(context)!;
-    final sortedDisplays = _sortedFilteredDisplays;
-
-    final grouped = <Brand, List<DisplayDevice>>{};
-    for (final d in sortedDisplays) {
-      grouped.putIfAbsent(d.brand, () => []).add(d);
+    if (widget.favoritesProvider == null) {
+      _resolveFavoritesProvider(canDepend: true);
     }
-    final sortedBrands = grouped.keys.toList()
-      ..sort((a, b) =>
-          a.label(appLocalizations).compareTo(b.label(appLocalizations)));
+
+    final favorites = _favoritesProvider!;
 
     return ChangeNotifierProvider<ColorPaletteProvider>.value(
       value: getIt<ColorPaletteProvider>(),
       builder: (context, child) {
-        return CommonScaffold(
-          index: 0,
-          centerTitle: true,
-          toolbarHeight: 70,
-          actions: [
-            Stack(
-              alignment: Alignment.center,
-              children: [
+        return ListenableBuilder(
+          listenable: favorites,
+          builder: (context, _) {
+            final sortedDisplays = _sortedFilteredDisplays;
+
+            final grouped = <Brand, List<DisplayDevice>>{};
+            for (final d in sortedDisplays) {
+              grouped.putIfAbsent(d.brand, () => []).add(d);
+            }
+            final sortedBrands = grouped.keys.toList()
+              ..sort((a, b) => a
+                  .label(appLocalizations)
+                  .compareTo(b.label(appLocalizations)));
+
+            return CommonScaffold(
+              index: 0,
+              centerTitle: true,
+              toolbarHeight: 70,
+              actions: [
                 IconButton(
-                  icon: const Icon(Icons.tune, color: colorWhite),
-                  tooltip: appLocalizations.filters,
-                  onPressed: _showFilterPanel,
-                ),
-                if (_hasActiveFilters)
-                  Positioned(
-                    top: 10,
-                    right: 10,
-                    child: Container(
-                      width: 8,
-                      height: 8,
-                      decoration: const BoxDecoration(
-                        color: Colors.amber,
-                        shape: BoxShape.circle,
-                      ),
+                  icon: Semantics(
+                    toggled: _showFavoritesOnly,
+                    child: Icon(
+                      _showFavoritesOnly ? Icons.star : Icons.star_border,
+                      color: _showFavoritesOnly ? Colors.amber : colorWhite,
                     ),
                   ),
-              ],
-            ),
-          ],
-          titleWidget: Builder(
-            builder: (context) {
-              final double windowWidth = MediaQuery.of(context).size.width;
-              final bool showTitle = windowWidth >= 200;
-              final bool showSubtitle = windowWidth >= 340;
-              if (!showTitle) {
-                return const SizedBox.shrink();
-              }
-              return FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.center,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.center,
+                  tooltip: appLocalizations.showFavoritesOnly,
+                  onPressed: () {
+                    setState(() {
+                      _showFavoritesOnly = !_showFavoritesOnly;
+                    });
+                  },
+                ),
+                Stack(
+                  alignment: Alignment.center,
                   children: [
-                    Text(
-                      appLocalizations.appName,
-                      style: const TextStyle(
-                        fontSize: Dimens.fontSizeDisplay,
-                        fontWeight: FontWeight.bold,
-                        color: colorWhite,
-                      ),
+                    IconButton(
+                      icon: const Icon(Icons.tune, color: colorWhite),
+                      tooltip: appLocalizations.filters,
+                      onPressed: _showFilterPanel,
                     ),
-                    if (showSubtitle) ...[
-                      const SizedBox(height: Dimens.spacingS),
-                      Text(
-                        _selectedBrands.length == 1
-                            ? _selectedBrands.first.label(appLocalizations)
-                            : appLocalizations.selectDisplayType,
-                        style: const TextStyle(
-                          fontSize: Dimens.fontSizeL,
-                          color: colorWhite,
+                    if (_hasActiveFilters)
+                      Positioned(
+                        top: 10,
+                        right: 10,
+                        child: Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: Colors.amber,
+                            shape: BoxShape.circle,
+                          ),
                         ),
                       ),
-                    ],
                   ],
                 ),
-              );
-            },
-          ),
-          body: SafeArea(
-            top: false,
-            bottom: true,
-            child: Column(
-              children: [
-                if (_hasActiveFilters)
-                  _ActiveFilterChips(
-                    selectedBrands: _selectedBrands,
-                    selectedColorFilters: _selectedColorFilters,
-                    selectedSizes: _selectedSizes,
-                    sortOption: _sortOption,
-                    showBeta: _showBeta,
-                    localizations: appLocalizations,
-                    onRemoveBrand: (b) =>
-                        setState(() => _selectedBrands.remove(b)),
-                    onRemoveColor: (c) =>
-                        setState(() => _selectedColorFilters.remove(c)),
-                    onRemoveSize: (s) =>
-                        setState(() => _selectedSizes.remove(s)),
-                    onResetSort: () =>
-                        setState(() => _sortOption = SortOption.sizeAsc),
-                    onClearBeta: () => setState(() => _showBeta = false),
-                    onClearAll: () => setState(() {
-                      _selectedBrands = {};
-                      _selectedColorFilters = {};
-                      _selectedSizes = {};
-                      _sortOption = SortOption.sizeAsc;
-                      _showBeta = false;
-                    }),
-                  ),
-                Expanded(
-                  child: sortedDisplays.isEmpty
-                      ? Center(
-                          child: Text(
-                            appLocalizations.noResultsFound,
-                            style: const TextStyle(
-                                color: mdGrey400, fontSize: Dimens.fontSizeL),
-                          ),
-                        )
-                      : Scrollbar(
-                          controller: _scrollController,
-                          thumbVisibility: true,
-                          child: CustomScrollView(
-                            controller: _scrollController,
-                            slivers: [
-                              for (final brand in sortedBrands) ...[
-                                SliverToBoxAdapter(
-                                  child: Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        Dimens.spacingMd,
-                                        Dimens.spacingMd,
-                                        Dimens.spacingMd,
-                                        Dimens.spacingS),
-                                    child: Text(
-                                      brand.label(appLocalizations),
-                                      style: const TextStyle(
-                                        fontSize: Dimens.fontSizeL,
-                                        fontWeight: FontWeight.bold,
-                                        color: colorAccent,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                SliverPadding(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: Dimens.spacingMd),
-                                  sliver: SliverGrid(
-                                    gridDelegate:
-                                        const SliverGridDelegateWithMaxCrossAxisExtent(
-                                      maxCrossAxisExtent: 340,
-                                      mainAxisSpacing: Dimens.spacingS,
-                                      crossAxisSpacing: Dimens.spacingS,
-                                      childAspectRatio: 0.75,
-                                    ),
-                                    delegate: SliverChildBuilderDelegate(
-                                      (context, index) {
-                                        final display = grouped[brand]![index];
-                                        return DisplayCard.fill(
-                                          key: Key(display.modelId),
-                                          display: display,
-                                          isSelected: false,
-                                          onTap: () => _onTap(context, display),
-                                        );
-                                      },
-                                      childCount: grouped[brand]!.length,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                              const SliverToBoxAdapter(
-                                  child: SizedBox(height: Dimens.spacingMd)),
-                            ],
+              ],
+              titleWidget: Builder(
+                builder: (context) {
+                  final double windowWidth = MediaQuery.of(context).size.width;
+                  final bool showTitle = windowWidth >= 200;
+                  final bool showSubtitle = windowWidth >= 340;
+                  if (!showTitle) {
+                    return const SizedBox.shrink();
+                  }
+                  return FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.center,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Text(
+                          appLocalizations.appName,
+                          style: const TextStyle(
+                            fontSize: Dimens.fontSizeDisplay,
+                            fontWeight: FontWeight.bold,
+                            color: colorWhite,
                           ),
                         ),
+                        if (showSubtitle) ...[
+                          const SizedBox(height: Dimens.spacingS),
+                          Text(
+                            _selectedBrands.length == 1
+                                ? _selectedBrands.first.label(appLocalizations)
+                                : appLocalizations.selectDisplayType,
+                            style: const TextStyle(
+                              fontSize: Dimens.fontSizeL,
+                              color: colorWhite,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  );
+                },
+              ),
+              body: SafeArea(
+                top: false,
+                bottom: true,
+                child: Column(
+                  children: [
+                    if (_hasActiveFilters)
+                      _ActiveFilterChips(
+                        selectedBrands: _selectedBrands,
+                        selectedColorFilters: _selectedColorFilters,
+                        selectedSizes: _selectedSizes,
+                        sortOption: _sortOption,
+                        showFavoritesOnly: _showFavoritesOnly,
+                        showBeta: _showBeta,
+                        localizations: appLocalizations,
+                        onRemoveBrand: (b) =>
+                            setState(() => _selectedBrands.remove(b)),
+                        onRemoveColor: (c) =>
+                            setState(() => _selectedColorFilters.remove(c)),
+                        onRemoveSize: (s) =>
+                            setState(() => _selectedSizes.remove(s)),
+                        onResetSort: () =>
+                            setState(() => _sortOption = SortOption.sizeAsc),
+                        onClearFavorites: () =>
+                            setState(() => _showFavoritesOnly = false),
+                        onClearBeta: () => setState(() => _showBeta = false),
+                        onClearAll: () => setState(() {
+                          _selectedBrands = {};
+                          _selectedColorFilters = {};
+                          _selectedSizes = {};
+                          _sortOption = SortOption.sizeAsc;
+                          _showFavoritesOnly = false;
+                          _showBeta = false;
+                        }),
+                      ),
+                    Expanded(
+                      child: sortedDisplays.isEmpty
+                          ? _buildEmptyState(appLocalizations)
+                          : Scrollbar(
+                              controller: _scrollController,
+                              thumbVisibility: true,
+                              child: CustomScrollView(
+                                controller: _scrollController,
+                                slivers: [
+                                  for (final brand in sortedBrands) ...[
+                                    SliverToBoxAdapter(
+                                      child: Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                            Dimens.spacingMd,
+                                            Dimens.spacingMd,
+                                            Dimens.spacingMd,
+                                            Dimens.spacingS),
+                                        child: Text(
+                                          brand.label(appLocalizations),
+                                          style: const TextStyle(
+                                            fontSize: Dimens.fontSizeL,
+                                            fontWeight: FontWeight.bold,
+                                            color: colorAccent,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    SliverPadding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: Dimens.spacingMd),
+                                      sliver: SliverGrid(
+                                        gridDelegate:
+                                            const SliverGridDelegateWithMaxCrossAxisExtent(
+                                          maxCrossAxisExtent: 340,
+                                          mainAxisSpacing: Dimens.spacingS,
+                                          crossAxisSpacing: Dimens.spacingS,
+                                          childAspectRatio: 0.75,
+                                        ),
+                                        delegate: SliverChildBuilderDelegate(
+                                          (context, index) {
+                                            final display =
+                                                grouped[brand]![index];
+                                            return DisplayCard.fill(
+                                              key: Key(DisplayFavoritesProvider
+                                                  .idFor(display)),
+                                              display: display,
+                                              isSelected: false,
+                                              isFavorite:
+                                                  favorites.isFavorite(display),
+                                              onTap: () =>
+                                                  _onTap(context, display),
+                                              onLongPress: () => _onLongPress(
+                                                  display, appLocalizations),
+                                            );
+                                          },
+                                          childCount: grouped[brand]!.length,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                  const SliverToBoxAdapter(
+                                      child:
+                                          SizedBox(height: Dimens.spacingMd)),
+                                ],
+                              ),
+                            ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     );
@@ -485,12 +715,14 @@ class _ActiveFilterChips extends StatelessWidget {
   final Set<ColorFilter> selectedColorFilters;
   final Set<String> selectedSizes;
   final SortOption sortOption;
+  final bool showFavoritesOnly;
   final bool showBeta;
   final AppLocalizations localizations;
   final void Function(Brand) onRemoveBrand;
   final void Function(ColorFilter) onRemoveColor;
   final void Function(String) onRemoveSize;
   final VoidCallback onResetSort;
+  final VoidCallback onClearFavorites;
   final VoidCallback onClearBeta;
   final VoidCallback onClearAll;
 
@@ -499,12 +731,14 @@ class _ActiveFilterChips extends StatelessWidget {
     required this.selectedColorFilters,
     required this.selectedSizes,
     required this.sortOption,
+    required this.showFavoritesOnly,
     required this.showBeta,
     required this.localizations,
     required this.onRemoveBrand,
     required this.onRemoveColor,
     required this.onRemoveSize,
     required this.onResetSort,
+    required this.onClearFavorites,
     required this.onClearBeta,
     required this.onClearAll,
   });
@@ -515,6 +749,9 @@ class _ActiveFilterChips extends StatelessWidget {
 
     if (sortOption != SortOption.sizeAsc) {
       chips.add(_chip(sortOption.label(localizations), onResetSort));
+    }
+    if (showFavoritesOnly) {
+      chips.add(_chip(localizations.favorites, onClearFavorites));
     }
     for (final b in selectedBrands) {
       chips.add(_chip(b.label(localizations), () => onRemoveBrand(b)));
@@ -573,6 +810,7 @@ class _FilterScreen extends StatefulWidget {
   final Set<Brand> selectedBrands;
   final Set<ColorFilter> selectedColorFilters;
   final Set<String> selectedSizes;
+  final bool showFavoritesOnly;
   final bool showBeta;
   final List<String> availableSizes;
 
@@ -581,6 +819,7 @@ class _FilterScreen extends StatefulWidget {
     required this.selectedBrands,
     required this.selectedColorFilters,
     required this.selectedSizes,
+    required this.showFavoritesOnly,
     required this.showBeta,
     required this.availableSizes,
   });
@@ -594,6 +833,7 @@ class _FilterScreenState extends State<_FilterScreen> {
   late Set<Brand> _selectedBrands;
   late Set<ColorFilter> _selectedColorFilters;
   late Set<String> _selectedSizes;
+  late bool _showFavoritesOnly;
   late bool _showBeta;
   _FilterCategory _activeCategory = _FilterCategory.sort;
 
@@ -604,6 +844,7 @@ class _FilterScreenState extends State<_FilterScreen> {
     _selectedBrands = Set.from(widget.selectedBrands);
     _selectedColorFilters = Set.from(widget.selectedColorFilters);
     _selectedSizes = Set.from(widget.selectedSizes);
+    _showFavoritesOnly = widget.showFavoritesOnly;
     _showBeta = widget.showBeta;
   }
 
@@ -613,6 +854,7 @@ class _FilterScreenState extends State<_FilterScreen> {
       _selectedBrands = {};
       _selectedColorFilters = {};
       _selectedSizes = {};
+      _showFavoritesOnly = false;
       _showBeta = false;
     });
   }
@@ -623,6 +865,8 @@ class _FilterScreenState extends State<_FilterScreen> {
         return l.sortBy;
       case _FilterCategory.brand:
         return l.brand;
+      case _FilterCategory.favorites:
+        return l.favorites;
       case _FilterCategory.color:
         return l.colors;
       case _FilterCategory.size:
@@ -638,6 +882,8 @@ class _FilterScreenState extends State<_FilterScreen> {
         return _sortOption != SortOption.sizeAsc ? 1 : 0;
       case _FilterCategory.brand:
         return _selectedBrands.length;
+      case _FilterCategory.favorites:
+        return _showFavoritesOnly ? 1 : 0;
       case _FilterCategory.color:
         return _selectedColorFilters.length;
       case _FilterCategory.size:
@@ -761,6 +1007,36 @@ class _FilterScreenState extends State<_FilterScreen> {
               },
             );
           }).toList(),
+        );
+      case _FilterCategory.favorites:
+        return ListView(
+          padding: const EdgeInsets.all(Dimens.spacingM),
+          children: [
+            Material(
+              color: const Color(0xFFF8F8F8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(Dimens.radiusM),
+                side: const BorderSide(color: Color(0xFFE0E0E0)),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: SwitchListTile(
+                activeTrackColor: colorAccent,
+                activeThumbColor: colorWhite,
+                value: _showFavoritesOnly,
+                title: Text(l.showFavoritesOnly,
+                    style: const TextStyle(
+                        fontSize: Dimens.fontSizeM,
+                        fontWeight: FontWeight.w600)),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(l.showFavoritesOnlySubtitle,
+                      style: const TextStyle(
+                          fontSize: Dimens.fontSizeS, color: mdGrey400)),
+                ),
+                onChanged: (val) => setState(() => _showFavoritesOnly = val),
+              ),
+            ),
+          ],
         );
       case _FilterCategory.color:
         return ListView(
@@ -933,6 +1209,7 @@ class _FilterScreenState extends State<_FilterScreen> {
                   selectedBrands: _selectedBrands,
                   selectedColorFilters: _selectedColorFilters,
                   selectedSizes: _selectedSizes,
+                  showFavoritesOnly: _showFavoritesOnly,
                   showBeta: _showBeta,
                 ),
               );
