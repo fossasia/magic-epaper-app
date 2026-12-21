@@ -46,7 +46,7 @@ dependencies:
   rust_lib_magicepaperapp:
     path: rust_builder
   flutter_rust_bridge: 2.13.0
-  universal_ble: ^3.4.2
+  universal_ble: ^3.5.1
   material_ui: 1.14.0
   cupertino_ui: 1.1.8
 dev_dependencies:
