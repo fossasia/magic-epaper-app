@@ -15,6 +15,8 @@ import 'package:magicepaperapp/card_templates/qr_tag_form.dart';
 import 'package:magicepaperapp/card_templates/qr_tag_model.dart';
 import 'package:magicepaperapp/card_templates/contact_card_form.dart';
 import 'package:magicepaperapp/card_templates/contact_card_model.dart';
+import 'package:magicepaperapp/card_templates/entry_pass_tag_form.dart';
+import 'package:magicepaperapp/card_templates/entry_pass_tag_model.dart';
 import 'package:magicepaperapp/constants/color_constants.dart';
 import 'package:magicepaperapp/native_canvas/native_canvas_editor.dart';
 import 'package:magicepaperapp/native_canvas/models/canvas_document.dart';
@@ -149,18 +151,14 @@ class _ImageLibraryScreenState extends State<ImageLibraryScreen> {
     );
   }
 
-  Future<void> _editQrTag(SavedImage image) async {
-    final data = image.qrTagData;
-    if (data == null) return;
+  Future<void> _editCardTemplate(
+    SavedImage image,
+    Widget Function(DisplayDevice epd) formBuilder,
+  ) async {
     final epd = _operationsService.getEpdFromImage(image);
     final result = await Navigator.of(context).push<CardTemplateResult>(
       MaterialPageRoute(
-        builder: (_) => QrTagForm(
-          width: epd.width,
-          height: epd.height,
-          initialModel: QrTagModel.fromJson(data),
-          existingImageId: image.id,
-        ),
+        builder: (_) => formBuilder(epd),
       ),
     );
     if (result == null || !mounted) return;
@@ -179,6 +177,20 @@ class _ImageLibraryScreenState extends State<ImageLibraryScreen> {
       initialFilterIndex: _savedFilterIndex(image),
       initialFlipHorizontal: _savedFlag(image, 'flipHorizontal'),
       initialFlipVertical: _savedFlag(image, 'flipVertical'),
+    );
+  }
+
+  Future<void> _editQrTag(SavedImage image) async {
+    final data = image.qrTagData;
+    if (data == null) return;
+    await _editCardTemplate(
+      image,
+      (epd) => QrTagForm(
+        width: epd.width,
+        height: epd.height,
+        initialModel: QrTagModel.fromJson(data),
+        existingImageId: image.id,
+      ),
     );
   }
 
@@ -259,6 +271,10 @@ class _ImageLibraryScreenState extends State<ImageLibraryScreen> {
       await _editContactCard(image);
       return;
     }
+    if (image.isEntryPassTag) {
+      await _editEntryPassTag(image);
+      return;
+    }
     final epd = _operationsService.getEpdFromImage(image);
     final weather = image.weatherTemplateData;
     if (weather != null) {
@@ -304,33 +320,28 @@ class _ImageLibraryScreenState extends State<ImageLibraryScreen> {
   Future<void> _editContactCard(SavedImage image) async {
     final data = image.contactCardData;
     if (data == null) return;
-    final epd = _operationsService.getEpdFromImage(image);
-    final result = await Navigator.of(context).push<CardTemplateResult>(
-      MaterialPageRoute(
-        builder: (_) => ContactCardForm(
-          width: epd.width,
-          height: epd.height,
-          initialModel: ContactCardModel.fromJson(data),
-          existingImageId: image.id,
-        ),
+    await _editCardTemplate(
+      image,
+      (epd) => ContactCardForm(
+        width: epd.width,
+        height: epd.height,
+        initialModel: ContactCardModel.fromJson(data),
+        existingImageId: image.id,
       ),
     );
-    if (result == null || !mounted) return;
-    final imgLoader = context.read<ImageLoader>();
-    await imgLoader.updateImage(
-      bytes: result.png,
-      width: epd.width,
-      height: epd.height,
-    );
-    await imgLoader.saveFinalizedImageBytes(result.png);
-    if (!mounted) return;
-    _loadIntoImageEditor(
-      epd,
-      editingImageId: image.id,
-      pendingTemplateMetadata: result.metadata,
-      initialFilterIndex: _savedFilterIndex(image),
-      initialFlipHorizontal: _savedFlag(image, 'flipHorizontal'),
-      initialFlipVertical: _savedFlag(image, 'flipVertical'),
+  }
+
+  Future<void> _editEntryPassTag(SavedImage image) async {
+    final data = image.entryPassTagData;
+    if (data == null) return;
+    await _editCardTemplate(
+      image,
+      (epd) => EntryPassTagForm(
+        width: epd.width,
+        height: epd.height,
+        initialModel: EntryPassTagModel.fromJson(data),
+        existingImageId: image.id,
+      ),
     );
   }
 

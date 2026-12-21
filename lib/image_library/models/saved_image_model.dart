@@ -88,6 +88,13 @@ class SavedImage {
     return raw is Map ? Map<String, dynamic>.from(raw) : null;
   }
 
+  bool get isEntryPassTag => metadata?['entryPassTag'] is Map;
+
+  Map<String, dynamic>? get entryPassTagData {
+    final raw = metadata?['entryPassTag'];
+    return raw is Map ? Map<String, dynamic>.from(raw) : null;
+  }
+
   String get imageCacheKey =>
       '$filePath#${metadata?['updatedAt'] ?? createdAt.millisecondsSinceEpoch}';
 

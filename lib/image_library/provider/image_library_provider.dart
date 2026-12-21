@@ -133,10 +133,7 @@ class ImageLibraryProvider extends ChangeNotifier {
         }
       }
       if (_savedImages.isNotEmpty) {
-        const encoder = JsonEncoder.withIndent('  ');
-        final imageJsonList = _savedImages.map((img) => img.toJson()).toList();
-        final prettyJson = encoder.convert(imageJsonList);
-        AppLogger.debug('Loaded image metadata (JSON):\n$prettyJson');
+        AppLogger.debug('Loaded image metadata (JSON)');
       } else {
         AppLogger.debug('No saved images to print.');
       }
