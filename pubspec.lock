@@ -53,10 +53,10 @@ packages:
     dependency: "direct main"
     description:
       name: barcode_widget
-      sha256: "6f2c5b08659b1a5f4d88d183e6007133ea2f96e50e7b8bb628f03266c3931427"
+      sha256: "0fec7957638a397b0a78796b505b62e063b2c605fd072f49ca2e5d257de076b2"
       url: "https://pub.dev"
     source: hosted
-    version: "2.0.4"
+    version: "2.0.5"
   bluez:
     dependency: transitive
     description:
