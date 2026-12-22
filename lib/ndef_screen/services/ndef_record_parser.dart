@@ -2,6 +2,7 @@ import 'package:magicepaperapp/l10n/app_localizations.dart';
 import 'package:magicepaperapp/provider/getitlocator.dart';
 import 'package:magicepaperapp/ndef_screen/models/v_card_data.dart';
 import 'package:ndef/ndef.dart' as ndef;
+import 'dart:convert';
 import 'dart:typed_data';
 
 AppLocalizations get appLocalizations => getIt.get<AppLocalizations>();
@@ -16,7 +17,7 @@ class NDEFRecordFactory {
 
     return ndef.MimeRecord(
       decodedType: 'text/vcard',
-      payload: Uint8List.fromList(vCardString.codeUnits),
+      payload: utf8.encode(vCardString),
     );
   }
 
@@ -122,6 +123,15 @@ class NDEFRecordParser {
     }
   }
 
+  static String _decodeVCardPayload(List<int> payload) {
+    try {
+      return utf8.decode(payload);
+    } on FormatException {
+      // Tags written by older app versions hold one byte per character.
+      return String.fromCharCodes(payload);
+    }
+  }
+
   static String getRecordInfo(ndef.NDEFRecord record) {
     try {
       if (record is ndef.TextRecord) {
@@ -133,7 +143,7 @@ class NDEFRecordParser {
         return '${appLocalizations.uriPrefix}${record.content}';
       } else if (record is ndef.MimeRecord) {
         if (record.decodedType == 'text/vcard') {
-          String vCardContent = String.fromCharCodes(record.payload!);
+          String vCardContent = _decodeVCardPayload(record.payload!);
           return 'vCard: ${_extractVCardName(vCardContent)}';
         }
         return '${appLocalizations.mimePrefix}${record.decodedType}';
