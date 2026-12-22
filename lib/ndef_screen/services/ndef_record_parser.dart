@@ -123,6 +123,15 @@ class NDEFRecordParser {
     }
   }
 
+  static String _decodeVCardPayload(List<int> payload) {
+    try {
+      return utf8.decode(payload);
+    } on FormatException {
+      // Tags written by older app versions hold one byte per character.
+      return String.fromCharCodes(payload);
+    }
+  }
+
   static String getRecordInfo(ndef.NDEFRecord record) {
     try {
       if (record is ndef.TextRecord) {
@@ -134,8 +143,7 @@ class NDEFRecordParser {
         return '${appLocalizations.uriPrefix}${record.content}';
       } else if (record is ndef.MimeRecord) {
         if (record.decodedType == 'text/vcard') {
-          String vCardContent =
-              utf8.decode(record.payload!, allowMalformed: true);
+          String vCardContent = _decodeVCardPayload(record.payload!);
           return 'vCard: ${_extractVCardName(vCardContent)}';
         }
         return '${appLocalizations.mimePrefix}${record.decodedType}';

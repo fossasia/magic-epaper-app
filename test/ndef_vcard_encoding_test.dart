@@ -39,5 +39,16 @@ void main() {
 
       expect(NDEFRecordParser.getRecordInfo(record), 'vCard: Zoë Dvořák');
     });
+
+    test('name of a vCard written one byte per character is still read', () {
+      final record = ndef.MimeRecord(
+        decodedType: 'text/vcard',
+        payload: latin1.encode(
+          'BEGIN:VCARD\nVERSION:3.0\nFN;CHARSET=UTF-8:José Silva\nEND:VCARD\n',
+        ),
+      );
+
+      expect(NDEFRecordParser.getRecordInfo(record), 'vCard: José Silva');
+    });
   });
 }
