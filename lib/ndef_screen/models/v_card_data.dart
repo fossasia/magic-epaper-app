@@ -32,15 +32,18 @@ class VCardData {
     vcard.writeln('VERSION:3.0');
 
     if (firstName.isNotEmpty || lastName.isNotEmpty) {
-      vcard.writeln('FN;CHARSET=UTF-8:$firstName $lastName');
+      vcard.writeln(
+          'FN;CHARSET=UTF-8:${_escape(firstName)} ${_escape(lastName)}');
     }
 
     if (firstName.isNotEmpty || lastName.isNotEmpty) {
-      vcard.writeln('N;CHARSET=UTF-8:$lastName;$firstName;;;');
+      vcard.writeln(
+          'N;CHARSET=UTF-8:${_escape(lastName)};${_escape(firstName)};;;');
     }
 
     if (emailAddress.isNotEmpty) {
-      vcard.writeln('EMAIL;CHARSET=UTF-8;type=HOME,INTERNET:$emailAddress');
+      vcard.writeln(
+          'EMAIL;CHARSET=UTF-8;type=HOME,INTERNET:${_escape(emailAddress)}');
     }
 
     if (mobileNumber.isNotEmpty) {
@@ -51,32 +54,38 @@ class VCardData {
         city.isNotEmpty ||
         zipCode.isNotEmpty ||
         country.isNotEmpty) {
-      vcard.writeln(
-          'ADR;CHARSET=UTF-8;TYPE=HOME:;;$street;$city;;$zipCode;$country');
+      vcard.writeln('ADR;CHARSET=UTF-8;TYPE=HOME:;;${_escape(street)};'
+          '${_escape(city)};;${_escape(zipCode)};${_escape(country)}');
     }
 
     if (title.isNotEmpty) {
-      vcard.writeln('TITLE;CHARSET=UTF-8:$title');
+      vcard.writeln('TITLE;CHARSET=UTF-8:${_escape(title)}');
     }
 
     if (organization.isNotEmpty) {
-      vcard.writeln('ORG;CHARSET=UTF-8:$organization');
+      vcard.writeln('ORG;CHARSET=UTF-8:${_escape(organization)}');
     }
 
     if (website.isNotEmpty) {
       vcard.writeln('URL;CHARSET=UTF-8:$website');
     }
 
-    DateTime now = DateTime.now();
-    String timestamp = now
+    String timestamp = DateTime.now()
+        .toUtc()
         .toIso8601String()
+        .substring(0, 19)
         .replaceAll(':', '')
-        .replaceAll('-', '')
-        .replaceAll('.', '');
+        .replaceAll('-', '');
     vcard.writeln('REV:${timestamp}Z');
 
     vcard.writeln('END:VCARD');
 
     return vcard.toString();
   }
+
+  static String _escape(String value) => value
+      .replaceAll('\\', '\\\\')
+      .replaceAll('\n', '\\n')
+      .replaceAll(',', '\\,')
+      .replaceAll(';', '\\;');
 }
