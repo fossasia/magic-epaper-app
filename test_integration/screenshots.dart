@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magicepaperapp/main.dart' as app;
+import 'package:magicepaperapp/provider/display_favorites_provider.dart';
+import 'package:magicepaperapp/utils/epd/gdey037z03bw.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -45,7 +47,8 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 5));
       await binding.takeScreenshot('1_display_selection');
 
-      final gdey037t03 = find.byKey(const Key('GDEY037T03'));
+      final gdey037t03 =
+          find.byKey(Key(DisplayFavoritesProvider.idFor(Gdey037z03BW())));
       await tester.scrollUntilVisible(
         gdey037t03,
         100.0,

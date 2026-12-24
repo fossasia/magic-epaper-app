@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:magicepaperapp/constants/dimens.dart';
 import 'package:magicepaperapp/l10n/app_localizations.dart';
@@ -212,6 +214,9 @@ class _DisplaySelectionScreenState extends State<DisplaySelectionScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _resolveFavoritesProvider(canDepend: true);
+    if (_showFavoritesOnly) {
+      _ensureFavoritesLoadedIfIdle();
+    }
   }
 
   @override
@@ -219,6 +224,19 @@ class _DisplaySelectionScreenState extends State<DisplaySelectionScreen> {
     super.didUpdateWidget(oldWidget);
     if (widget.favoritesProvider != oldWidget.favoritesProvider) {
       _resolveFavoritesProvider(canDepend: false);
+      if (_showFavoritesOnly) {
+        _ensureFavoritesLoadedIfIdle();
+      }
+    }
+  }
+
+  void _ensureFavoritesLoadedIfIdle() {
+    final favorites = _favoritesProvider;
+    if (favorites != null &&
+        !favorites.isLoaded &&
+        !favorites.isLoading &&
+        !favorites.hasLoadError) {
+      unawaited(favorites.loadFavorites());
     }
   }
 
@@ -324,11 +342,15 @@ class _DisplaySelectionScreenState extends State<DisplaySelectionScreen> {
     if (!mounted || !identical(_favoritesProvider, provider)) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     messenger?.hideCurrentSnackBar();
-    final message = result.persisted
-        ? (result.isFavorite
-            ? appLocalizations.addedToFavorites(display.name)
-            : appLocalizations.removedFromFavorites(display.name))
-        : appLocalizations.favoriteSaveFailed(display.name);
+    final message = switch (result.status) {
+      FavoriteSaveStatus.saved => result.isFavorite
+          ? appLocalizations.addedToFavorites(display.name)
+          : appLocalizations.removedFromFavorites(display.name),
+      FavoriteSaveStatus.timedOut =>
+        appLocalizations.favoriteSaveUnconfirmed(display.name),
+      FavoriteSaveStatus.failed =>
+        appLocalizations.favoriteSaveFailed(display.name),
+    };
     messenger?.showSnackBar(
       SnackBar(
         content: Text(message),
@@ -379,57 +401,62 @@ class _DisplaySelectionScreenState extends State<DisplaySelectionScreen> {
         _showFavoritesOnly = result.showFavoritesOnly;
         _showBeta = result.showBeta;
       });
+      if (_showFavoritesOnly) {
+        _ensureFavoritesLoadedIfIdle();
+      }
     }
   }
 
   Widget _buildEmptyState(AppLocalizations appLocalizations) {
     final favorites = _favoritesProvider!;
     if (_showFavoritesOnly && !favorites.isLoaded) {
-      if (favorites.isLoading) {
+      if (!favorites.hasLoadError) {
         return const Center(child: CircularProgressIndicator());
       }
       return Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Dimens.spacingXl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.star_border,
-                size: 48,
-                color: mdGrey400,
-              ),
-              const SizedBox(height: Dimens.spacingM),
-              Text(
-                appLocalizations.favoritesLoadFailed,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: colorBlack87,
-                  fontSize: Dimens.fontSizeL,
-                  fontWeight: FontWeight.w600,
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Dimens.spacingXl),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.star_border,
+                  size: 48,
+                  color: mdGrey400,
                 ),
-              ),
-              const SizedBox(height: Dimens.spacingS),
-              Text(
-                appLocalizations.favoritesLoadFailedHint,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: grey600,
-                  fontSize: Dimens.fontSizeM,
+                const SizedBox(height: Dimens.spacingM),
+                Text(
+                  appLocalizations.favoritesLoadFailed,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: colorBlack87,
+                    fontSize: Dimens.fontSizeL,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              const SizedBox(height: Dimens.spacingM),
-              ElevatedButton(
-                onPressed: favorites.loadFavorites,
-                child: Text(appLocalizations.retry),
-              ),
-              const SizedBox(height: Dimens.spacingS),
-              TextButton(
-                onPressed: () => setState(() => _showFavoritesOnly = false),
-                style: TextButton.styleFrom(foregroundColor: colorAccent),
-                child: Text(appLocalizations.turnOffFavoritesFilter),
-              ),
-            ],
+                const SizedBox(height: Dimens.spacingS),
+                Text(
+                  appLocalizations.favoritesLoadFailedHint,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: grey600,
+                    fontSize: Dimens.fontSizeM,
+                  ),
+                ),
+                const SizedBox(height: Dimens.spacingM),
+                ElevatedButton(
+                  onPressed: favorites.loadFavorites,
+                  child: Text(appLocalizations.retry),
+                ),
+                const SizedBox(height: Dimens.spacingS),
+                TextButton(
+                  onPressed: () => setState(() => _showFavoritesOnly = false),
+                  style: TextButton.styleFrom(foregroundColor: colorAccent),
+                  child: Text(appLocalizations.turnOffFavoritesFilter),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -438,42 +465,44 @@ class _DisplaySelectionScreenState extends State<DisplaySelectionScreen> {
     final hasAnyFavoriteDisplay = displays.any(favorites.isFavorite);
     if (_showFavoritesOnly && !hasAnyFavoriteDisplay) {
       return Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Dimens.spacingXl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.star_border,
-                size: 48,
-                color: mdGrey400,
-              ),
-              const SizedBox(height: Dimens.spacingM),
-              Text(
-                appLocalizations.noFavoritesYet,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: colorBlack87,
-                  fontSize: Dimens.fontSizeL,
-                  fontWeight: FontWeight.w600,
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Dimens.spacingXl),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.star_border,
+                  size: 48,
+                  color: mdGrey400,
                 ),
-              ),
-              const SizedBox(height: Dimens.spacingS),
-              Text(
-                appLocalizations.noFavoritesHint,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: grey600,
-                  fontSize: Dimens.fontSizeM,
+                const SizedBox(height: Dimens.spacingM),
+                Text(
+                  appLocalizations.noFavoritesYet,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: colorBlack87,
+                    fontSize: Dimens.fontSizeL,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              const SizedBox(height: Dimens.spacingM),
-              TextButton(
-                onPressed: () => setState(() => _showFavoritesOnly = false),
-                style: TextButton.styleFrom(foregroundColor: colorAccent),
-                child: Text(appLocalizations.turnOffFavoritesFilter),
-              ),
-            ],
+                const SizedBox(height: Dimens.spacingS),
+                Text(
+                  appLocalizations.noFavoritesHint,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: grey600,
+                    fontSize: Dimens.fontSizeM,
+                  ),
+                ),
+                const SizedBox(height: Dimens.spacingM),
+                TextButton(
+                  onPressed: () => setState(() => _showFavoritesOnly = false),
+                  style: TextButton.styleFrom(foregroundColor: colorAccent),
+                  child: Text(appLocalizations.turnOffFavoritesFilter),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -531,6 +560,9 @@ class _DisplaySelectionScreenState extends State<DisplaySelectionScreen> {
                     setState(() {
                       _showFavoritesOnly = !_showFavoritesOnly;
                     });
+                    if (_showFavoritesOnly) {
+                      _ensureFavoritesLoadedIfIdle();
+                    }
                   },
                 ),
                 Stack(

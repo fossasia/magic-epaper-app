@@ -9,6 +9,7 @@ import 'package:magicepaperapp/provider/developer_options_provider.dart';
 import 'package:magicepaperapp/provider/display_favorites_provider.dart';
 import 'package:magicepaperapp/utils/epd/display_device.dart';
 import 'package:magicepaperapp/utils/epd/gdey037z03.dart';
+import 'package:magicepaperapp/utils/epd/gdey037z03bw.dart';
 import 'package:magicepaperapp/utils/epd/waveshare_displays.dart';
 import 'package:magicepaperapp/view/display_selection_screen.dart';
 import 'package:magicepaperapp/view/widgets/display_card.dart';
@@ -830,6 +831,236 @@ void main() {
       } finally {
         semantics.dispose();
       }
+    });
+
+    testWidgets(
+        'enabling Favorites on an idle injected provider starts loading instead of showing a load error',
+        (tester) async {
+      final saved = Gdey037z03();
+      SharedPreferences.setMockInitialValues({
+        DisplayFavoritesProvider.storageKey: [
+          DisplayFavoritesProvider.idFor(saved),
+        ],
+      });
+      final realPrefs = await SharedPreferences.getInstance();
+      final loadGate = Completer<SharedPreferences>();
+
+      final idleProvider = DisplayFavoritesProvider(
+        prefsProvider: () => loadGate.future,
+      );
+      expect(idleProvider.isLoaded, isFalse);
+      expect(idleProvider.isLoading, isFalse);
+      expect(idleProvider.hasLoadError, isFalse);
+
+      await tester.pumpWidget(buildScreen(favoritesProvider: idleProvider));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Show favorites only'));
+      await tester.pump();
+
+      expect(idleProvider.isLoading, isTrue);
+      expect(find.text('Could not load favorite displays'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      loadGate.complete(realPrefs);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Could not load favorite displays'), findsNothing);
+      expect(cardFor(saved), findsOneWidget);
+    });
+
+    testWidgets(
+        'shows distinct Save not confirmed snackbar when write times out while keeping failure message for rejected writes',
+        (tester) async {
+      final targetDisplay = Gdey037z03();
+      final realPrefs = await SharedPreferences.getInstance();
+      final writeGate = Completer<void>();
+      final gatedPrefs = _GatedWritePrefs(realPrefs, writeGate);
+      final favorites = DisplayFavoritesProvider(
+        writeTimeout: const Duration(milliseconds: 30),
+        prefsProvider: () async => gatedPrefs,
+      );
+      await favorites.loadFavorites();
+
+      await tester.pumpWidget(buildScreen(favoritesProvider: favorites));
+      await tester.pumpAndSettle();
+
+      await scrollToCard(tester, targetDisplay);
+      await tester.longPress(cardFor(targetDisplay));
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pump();
+
+      expect(
+        find.text('Save not confirmed for ${targetDisplay.name}'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Could not save favorite change for ${targetDisplay.name}'),
+        findsNothing,
+      );
+
+      writeGate.complete();
+      await tester.pumpAndSettle();
+    });
+
+    for (final textScale in [1.0, 2.0]) {
+      testWidgets(
+          'failed-load UI keeps Retry and Turn off Favorites filter reachable at 640x360 with ${textScale}x text scale',
+          (tester) async {
+        tester.view.physicalSize = const Size(640, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final saved = Gdey037z03();
+        SharedPreferences.setMockInitialValues({
+          DisplayFavoritesProvider.storageKey: [
+            DisplayFavoritesProvider.idFor(saved),
+          ],
+        });
+        final realPrefs = await SharedPreferences.getInstance();
+        var shouldFail = true;
+        final favorites = DisplayFavoritesProvider(
+          prefsProvider: () async {
+            if (shouldFail) {
+              throw Exception('Storage read failed');
+            }
+            return realPrefs;
+          },
+        );
+        await favorites.loadFavorites();
+
+        await tester.pumpWidget(
+          MediaQuery(
+            data: MediaQueryData(
+              size: const Size(640, 360),
+              textScaler: TextScaler.linear(textScale),
+            ),
+            child: MultiProvider(
+              providers: [
+                ChangeNotifierProvider<DeveloperOptionsProvider>(
+                  create: (_) => DeveloperOptionsProvider(),
+                ),
+                ChangeNotifierProvider<DisplayFavoritesProvider>.value(
+                  value: favorites,
+                ),
+              ],
+              child: MaterialApp(
+                locale: const Locale('en'),
+                localizationsDelegates: <LocalizationsDelegate<dynamic>>[
+                  AppLocalizations.delegate,
+                  ...GlobalMaterialLocalizations.delegates,
+                ],
+                supportedLocales: AppLocalizations.supportedLocales,
+                navigatorObservers: [navigatorObserver],
+                home: DisplaySelectionScreen(favoritesProvider: favorites),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byTooltip('Show favorites only'));
+        await tester.pumpAndSettle();
+
+        final retryButton = find.text('Retry');
+        final turnOffButton = find.text('Turn off Favorites filter');
+        expect(retryButton, findsOneWidget);
+        expect(turnOffButton, findsOneWidget);
+
+        await tester.ensureVisible(turnOffButton);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(retryButton);
+        await tester.pumpAndSettle();
+
+        shouldFail = false;
+        await tester.tap(retryButton);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Could not load favorite displays'), findsNothing);
+        expect(cardFor(saved), findsOneWidget);
+      });
+    }
+
+    testWidgets(
+        'starts loading when an inherited provider dependency updates to an idle provider while Favorites filter is active',
+        (tester) async {
+      final saved = Waveshare2in13();
+      final providerA = DisplayFavoritesProvider();
+      await providerA.loadFavorites();
+
+      SharedPreferences.setMockInitialValues({
+        DisplayFavoritesProvider.storageKey: [
+          DisplayFavoritesProvider.idFor(saved),
+        ],
+      });
+      final realPrefs = await SharedPreferences.getInstance();
+      final loadGate = Completer<SharedPreferences>();
+      final idleProviderB = DisplayFavoritesProvider(
+        prefsProvider: () => loadGate.future,
+      );
+
+      Widget buildInheritedScreen(DisplayFavoritesProvider active) {
+        return MultiProvider(
+          providers: [
+            ChangeNotifierProvider<DeveloperOptionsProvider>(
+              create: (_) => DeveloperOptionsProvider(),
+            ),
+            ChangeNotifierProvider<DisplayFavoritesProvider>.value(
+              value: active,
+            ),
+          ],
+          child: MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: <LocalizationsDelegate<dynamic>>[
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            supportedLocales: AppLocalizations.supportedLocales,
+            navigatorObservers: [navigatorObserver],
+            home: const DisplaySelectionScreen(),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(buildInheritedScreen(providerA));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Show favorites only'));
+      await tester.pumpAndSettle();
+      expect(find.text('No favorite displays yet'), findsOneWidget);
+
+      await tester.pumpWidget(buildInheritedScreen(idleProviderB));
+      await tester.pump();
+
+      expect(idleProviderB.isLoading, isTrue);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('Could not load favorite displays'), findsNothing);
+
+      loadGate.complete(realPrefs);
+      await tester.pumpAndSettle();
+
+      expect(cardFor(saved), findsOneWidget);
+    });
+
+    testWidgets(
+        'screenshot integration finder locates non-beta Gdey037z03BW card by brand-qualified key',
+        (tester) async {
+      final favorites = DisplayFavoritesProvider();
+      await favorites.loadFavorites();
+
+      await tester.pumpWidget(buildScreen(favoritesProvider: favorites));
+      await tester.pumpAndSettle();
+
+      final targetFinder =
+          find.byKey(Key(DisplayFavoritesProvider.idFor(Gdey037z03BW())));
+      await tester.scrollUntilVisible(
+        targetFinder,
+        100.0,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(targetFinder, findsOneWidget);
     });
   });
 }

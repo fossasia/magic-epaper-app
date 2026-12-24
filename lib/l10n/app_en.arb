@@ -1453,6 +1453,15 @@
       }
     }
   },
+  "favoriteSaveUnconfirmed": "Save not confirmed for {displayName}",
+  "@favoriteSaveUnconfirmed": {
+    "description": "Snackbar shown when persisting a favorite display change times out before confirmation",
+    "placeholders": {
+      "displayName": {
+        "type": "String"
+      }
+    }
+  },
   "noFavoritesYet": "No favorite displays yet",
   "noFavoritesHint": "Long-press any display card to add it to your favorites.",
   "favoritesLoadFailed": "Could not load favorite displays",
