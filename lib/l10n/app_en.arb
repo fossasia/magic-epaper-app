@@ -1421,5 +1421,50 @@
         "type": "int"
       }
     }
-  }
+  },
+  "favorites": "Favorites",
+  "showFavoritesOnly": "Show favorites only",
+  "showFavoritesOnlySubtitle": "Include only displays marked as favorites",
+  "favoriteDisplay": "Favorite display",
+  "addedToFavorites": "Added {displayName} to favorites",
+  "@addedToFavorites": {
+    "description": "Snackbar shown when a display is added to favorites",
+    "placeholders": {
+      "displayName": {
+        "type": "String"
+      }
+    }
+  },
+  "removedFromFavorites": "Removed {displayName} from favorites",
+  "@removedFromFavorites": {
+    "description": "Snackbar shown when a display is removed from favorites",
+    "placeholders": {
+      "displayName": {
+        "type": "String"
+      }
+    }
+  },
+  "favoriteSaveFailed": "Could not save favorite change for {displayName}",
+  "@favoriteSaveFailed": {
+    "description": "Snackbar shown when persisting a favorite display change fails",
+    "placeholders": {
+      "displayName": {
+        "type": "String"
+      }
+    }
+  },
+  "favoriteSaveUnconfirmed": "Save not confirmed for {displayName}",
+  "@favoriteSaveUnconfirmed": {
+    "description": "Snackbar shown when persisting a favorite display change times out before confirmation",
+    "placeholders": {
+      "displayName": {
+        "type": "String"
+      }
+    }
+  },
+  "noFavoritesYet": "No favorite displays yet",
+  "noFavoritesHint": "Long-press any display card to add it to your favorites.",
+  "favoritesLoadFailed": "Could not load favorite displays",
+  "favoritesLoadFailedHint": "Tap Retry to load your saved favorites again.",
+  "turnOffFavoritesFilter": "Turn off Favorites filter"
 }

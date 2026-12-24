@@ -14,7 +14,9 @@ AppLocalizations get appLocalizations => getIt.get<AppLocalizations>();
 class DisplayCard extends StatelessWidget {
   final DisplayDevice display;
   final bool isSelected;
+  final bool isFavorite;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   final double? width;
   final bool fill;
@@ -26,6 +28,8 @@ class DisplayCard extends StatelessWidget {
     required this.display,
     required this.isSelected,
     required this.onTap,
+    this.isFavorite = false,
+    this.onLongPress,
   })  : width = null,
         fill = true;
 
@@ -35,6 +39,8 @@ class DisplayCard extends StatelessWidget {
     required this.isSelected,
     required this.onTap,
     required this.width,
+    this.isFavorite = false,
+    this.onLongPress,
   }) : fill = false;
 
   @override
@@ -58,6 +64,8 @@ class DisplayCard extends StatelessWidget {
     final double scale =
         fill ? 1.0 : (width! / _referenceWidth).clamp(0.5, 1.0);
 
+    final l10n = AppLocalizations.of(context) ?? appLocalizations;
+
     final Widget imageArea = ClipRRect(
       borderRadius: BorderRadius.only(
         topLeft: Radius.circular(11 * scale),
@@ -66,28 +74,60 @@ class DisplayCard extends StatelessWidget {
       child: Container(
         width: double.infinity,
         color: colorWhite,
-        child: Padding(
-          padding: EdgeInsets.all(Dimens.spacingXs * scale),
-          child: Image.asset(
-            display.imgPath,
-            fit: BoxFit.contain,
-            height: fill ? 160 : null,
-            errorBuilder: (context, error, stackTrace) {
-              return Center(
-                child: Icon(
-                  Icons.display_settings,
-                  size: 60 * scale,
-                  color: grey400,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Padding(
+                padding: EdgeInsets.all(Dimens.spacingXs * scale),
+                child: Image.asset(
+                  display.imgPath,
+                  fit: BoxFit.contain,
+                  height: fill ? 160 : null,
+                  errorBuilder: (context, error, stackTrace) {
+                    return Center(
+                      child: Icon(
+                        Icons.display_settings,
+                        size: 60 * scale,
+                        color: grey400,
+                      ),
+                    );
+                  },
                 ),
-              );
-            },
-          ),
+              ),
+            ),
+            if (isFavorite)
+              Positioned(
+                top: Dimens.spacingXs * scale,
+                right: Dimens.spacingXs * scale,
+                child: Semantics(
+                  container: true,
+                  label: l10n.favoriteDisplay,
+                  child: Container(
+                    padding: EdgeInsets.all(Dimens.spacingXs * scale),
+                    decoration: BoxDecoration(
+                      color: colorWhite.withValues(alpha: 0.92),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Colors.amber.shade400,
+                        width: Dimens.borderWidthThin,
+                      ),
+                    ),
+                    child: Icon(
+                      Icons.star,
+                      size: Dimens.iconSizeS * scale,
+                      color: Colors.amber.shade700,
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
 
     return InkWell(
       onTap: onTap,
+      onLongPress: onLongPress,
       highlightColor: Colors.black.withAlpha(15),
       borderRadius: BorderRadius.circular(Dimens.radiusXl * scale),
       splashColor: Colors.black.withAlpha(20),
@@ -161,19 +201,17 @@ class DisplayCard extends StatelessWidget {
                   ),
                   SizedBox(height: Dimens.spacingS * scale),
                   if (display is WaveshareNfcDisplay) ...[
-                    _buildSpecRow(
-                        appLocalizations.skuSpecLabel, display.modelId, scale),
-                    _buildSpecRow(appLocalizations.resolutionSpecLabel,
+                    _buildSpecRow(l10n.skuSpecLabel, display.modelId, scale),
+                    _buildSpecRow(l10n.resolutionSpecLabel,
                         '${display.width} × ${display.height}', scale),
-                    _buildSpecRow(
-                        appLocalizations.sdkSpecLabel, driverText, scale),
+                    _buildSpecRow(l10n.sdkSpecLabel, driverText, scale),
                   ] else ...[
-                    _buildSpecRow(appLocalizations.displaySpecLabel,
-                        display.modelId, scale),
-                    _buildSpecRow(appLocalizations.resolutionSpecLabel,
+                    _buildSpecRow(
+                        l10n.displaySpecLabel, display.modelId, scale),
+                    _buildSpecRow(l10n.resolutionSpecLabel,
                         '${display.width} × ${display.height}', scale),
-                    _buildSpecRow(appLocalizations.displayDriverSpecLabel,
-                        driverText, scale),
+                    _buildSpecRow(
+                        l10n.displayDriverSpecLabel, driverText, scale),
                   ],
                 ],
               ),
