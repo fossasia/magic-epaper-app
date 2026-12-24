@@ -39,7 +39,7 @@ dependencies:
   path_provider: ^2.1.6
   get_it: ^9.3.0
   path: ^1.9.1
-  ndef: ^0.4.0
+  ndef: ^0.6.0
   logger: ^2.8.0
   http: ^1.7.0
   ffi: ^2.2.0
