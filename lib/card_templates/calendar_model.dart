@@ -59,11 +59,15 @@ class CalendarModel {
     );
   }
 
-  int get dayOfYear =>
-      DateTime(anchor.year, anchor.month, anchor.day)
-          .difference(DateTime(anchor.year, 1, 1))
-          .inDays +
-      1;
+  int get dayOfYear => _daysBetween(DateTime(anchor.year), anchor) + 1;
+
+  int get daysFromToday => _daysBetween(today, anchor);
+
+  // Counted in UTC because a local day lasts 23 or 25 hours when clocks change.
+  static int _daysBetween(DateTime from, DateTime to) =>
+      DateTime.utc(to.year, to.month, to.day)
+          .difference(DateTime.utc(from.year, from.month, from.day))
+          .inDays;
 
   bool isSameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
