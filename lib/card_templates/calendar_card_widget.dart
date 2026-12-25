@@ -204,19 +204,13 @@ class CalendarCardWidget extends StatelessWidget {
           ),
           _text(monthYear, monthFont, bold: true),
           SizedBox(height: h * 0.03),
-          _text(dayFooter ?? _fallbackFooter(date), footerFont),
+          _text(dayFooter ?? _fallbackFooter(), footerFont),
         ],
       ),
     );
   }
 
-  String _fallbackFooter(DateTime date) {
-    final dayOfYear = DateTime(date.year, date.month, date.day)
-            .difference(DateTime(date.year, 1, 1))
-            .inDays +
-        1;
-    return 'Day $dayOfYear of ${date.year}';
-  }
+  String _fallbackFooter() => 'Day ${data.dayOfYear} of ${data.year}';
 
   Widget _ring(double size, double width, Widget child) {
     return Container(

@@ -77,6 +77,42 @@ void main() {
     });
   });
 
+  group('CalendarModel day counts', () {
+    CalendarModel between(DateTime today, DateTime anchor) =>
+        CalendarModel(today: today, anchor: anchor);
+
+    // Local-time arithmetic only fails these where the clocks go forward between
+    // the dates, e.g. TZ=Europe/Berlin (March) or TZ=Australia/Sydney (October).
+    test('daysFromToday counts whole days across clock changes', () {
+      expect(
+          between(DateTime(2026, 3, 29), DateTime(2026, 3, 30)).daysFromToday,
+          1);
+      expect(between(DateTime(2026, 3, 1), DateTime(2026, 4, 1)).daysFromToday,
+          31);
+      expect(between(DateTime(2026, 4, 1), DateTime(2026, 3, 1)).daysFromToday,
+          -31);
+      expect(
+          between(DateTime(2026, 10, 1), DateTime(2026, 12, 1)).daysFromToday,
+          61);
+    });
+
+    test('daysFromToday ignores the time of day', () {
+      expect(
+          between(DateTime(2026, 3, 1, 23, 30), DateTime(2026, 3, 1))
+              .daysFromToday,
+          0);
+      expect(
+          between(DateTime(2026, 3, 1, 23, 30), DateTime(2026, 3, 2))
+              .daysFromToday,
+          1);
+    });
+
+    test('dayOfYear counts whole days across clock changes', () {
+      expect(model(anchor: DateTime(2026, 7, 1)).dayOfYear, 182);
+      expect(model(anchor: DateTime(2024, 12, 31)).dayOfYear, 366);
+    });
+  });
+
   group('CalendarCardWidget renders without overflow', () {
     Future<void> pumpView(WidgetTester tester, CalendarView view) async {
       await tester.pumpWidget(

@@ -82,9 +82,7 @@ class _CalendarFormState extends State<CalendarForm> {
   }
 
   String _dayFooter() {
-    final anchorDay = DateTime(_anchor.year, _anchor.month, _anchor.day);
-    final todayDay = DateTime(_today.year, _today.month, _today.day);
-    final diff = anchorDay.difference(todayDay).inDays;
+    final diff = _model.daysFromToday;
     if (diff == 0) return appLocalizations.calendarTodayLabel;
     if (diff > 0) return appLocalizations.calendarDaysToGo(diff);
     return appLocalizations.calendarDaysAgo(-diff);
