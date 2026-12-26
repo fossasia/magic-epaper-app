@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:magicepaperapp/card_templates/utils/image_picker_util.dart';
+import 'package:magicepaperapp/card_templates/card_template_result.dart';
 import 'package:magicepaperapp/card_templates/entry_pass_tag_card_widget.dart';
 import 'package:magicepaperapp/card_templates/entry_pass_tag_model.dart';
 import 'package:magicepaperapp/constants/color_constants.dart';
@@ -13,6 +14,7 @@ import 'package:magicepaperapp/card_templates/template_layer_builders.dart';
 import 'package:magicepaperapp/card_templates/bulk/bulk_csv_import_screen.dart';
 import 'package:magicepaperapp/card_templates/bulk/bulk_template.dart';
 import 'package:magicepaperapp/utils/epd/display_device.dart';
+import 'package:magicepaperapp/utils/page_route_util.dart';
 import 'package:magicepaperapp/card_templates/barcode_scanner_util.dart';
 import 'package:magicepaperapp/view/widgets/common_scaffold_widget.dart';
 
@@ -21,10 +23,18 @@ AppLocalizations get appLocalizations => getIt.get<AppLocalizations>();
 class EntryPassTagForm extends StatefulWidget {
   final int width;
   final int height;
+  final EntryPassTagModel? initialModel;
+  final String? existingImageId;
   final DisplayDevice? device;
 
-  const EntryPassTagForm(
-      {super.key, required this.width, required this.height, this.device});
+  const EntryPassTagForm({
+    super.key,
+    required this.width,
+    required this.height,
+    this.initialModel,
+    this.existingImageId,
+    this.device,
+  });
 
   @override
   State<EntryPassTagForm> createState() => _EntryPassTagFormState();
@@ -55,14 +65,17 @@ class _EntryPassTagFormState extends State<EntryPassTagForm> {
   @override
   void initState() {
     super.initState();
-    _passData = EntryPassTagModel(
-      venueName: '',
-      visitorName: '',
-      passType: '',
-      validDate: '',
-      passId: '',
-      qrData: '',
-    );
+    final initial = widget.initialModel;
+    if (initial != null) {
+      _venueNameController.text = initial.venueName;
+      _visitorNameController.text = initial.visitorName;
+      _passTypeController.text = initial.passType;
+      _validDateController.text = initial.validDate;
+      _passIdController.text = initial.passId;
+      _qrDataController.text = initial.qrData;
+      _profileImage = initial.profileImage;
+    }
+    _passData = _buildModel();
 
     _venueNameController.addListener(_updatePreview);
     _visitorNameController.addListener(_updatePreview);
@@ -94,17 +107,21 @@ class _EntryPassTagFormState extends State<EntryPassTagForm> {
     super.dispose();
   }
 
+  EntryPassTagModel _buildModel() {
+    return EntryPassTagModel(
+      venueName: _venueNameController.text,
+      visitorName: _visitorNameController.text,
+      passType: _passTypeController.text,
+      validDate: _validDateController.text,
+      passId: _passIdController.text,
+      qrData: _qrDataController.text,
+      profileImage: _profileImage,
+    );
+  }
+
   void _updatePreview() {
     setState(() {
-      _passData = EntryPassTagModel(
-        venueName: _venueNameController.text,
-        visitorName: _visitorNameController.text,
-        passType: _passTypeController.text,
-        validDate: _validDateController.text,
-        passId: _passIdController.text,
-        qrData: _qrDataController.text,
-        profileImage: _profileImage,
-      );
+      _passData = _buildModel();
     });
   }
 
@@ -191,8 +208,8 @@ class _EntryPassTagFormState extends State<EntryPassTagForm> {
       );
 
       final result = await Navigator.of(context).push<Object>(
-        MaterialPageRoute(
-          builder: (context) => NativeCanvasEditor(
+        buildOpaqueSlideRoute(
+          NativeCanvasEditor(
             width: widget.width,
             height: widget.height,
             initialLayers: layers,
@@ -202,9 +219,22 @@ class _EntryPassTagFormState extends State<EntryPassTagForm> {
 
       if (!mounted) return;
       if (result is Uint8List) {
-        Navigator.of(context)
-          ..pop()
-          ..pop(result);
+        final durablePhoto =
+            await EntryPassTagModel.persistProfileImage(_profileImage);
+        if (!mounted) return;
+        _profileImage = durablePhoto;
+        _passData = _buildModel();
+        final templateResult = CardTemplateResult(
+          result,
+          metadata: {'entryPassTag': _passData.toJson()},
+        );
+        if (widget.existingImageId != null) {
+          Navigator.of(context).pop(templateResult);
+        } else {
+          Navigator.of(context)
+            ..pop()
+            ..pop(templateResult);
+        }
       } else if (result is String) {
         _handleEditRequest(result);
       }
@@ -412,28 +442,30 @@ class _EntryPassTagFormState extends State<EntryPassTagForm> {
                         ),
                 ),
               ),
-              const SizedBox(height: Dimens.spacingM),
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: OutlinedButton.icon(
-                  onPressed: _openBulkImport,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: colorPrimary,
-                    side: const BorderSide(color: colorPrimary),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(Dimens.radiusM),
+              if (widget.existingImageId == null) ...[
+                const SizedBox(height: Dimens.spacingM),
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: OutlinedButton.icon(
+                    onPressed: _openBulkImport,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: colorPrimary,
+                      side: const BorderSide(color: colorPrimary),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(Dimens.radiusM),
+                      ),
+                    ),
+                    icon: const Icon(Icons.table_view, size: 18),
+                    label: Text(
+                      appLocalizations.bulkImportCsv,
+                      style: const TextStyle(
+                          fontSize: Dimens.fontSizeL,
+                          fontWeight: FontWeight.bold),
                     ),
                   ),
-                  icon: const Icon(Icons.table_view, size: 18),
-                  label: Text(
-                    appLocalizations.bulkImportCsv,
-                    style: const TextStyle(
-                        fontSize: Dimens.fontSizeL,
-                        fontWeight: FontWeight.bold),
-                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ),
