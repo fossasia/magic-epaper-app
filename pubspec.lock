@@ -261,10 +261,10 @@ packages:
     dependency: "direct main"
     description:
       name: file_saver
-      sha256: fdb82a10b134b6bd03c48599268eb4ca04d5424029d73b30733327f4957c4037
+      sha256: dc8d2fa2cf6ee163db8cdd47b09efef9822b476f157dc5a33de6d58b5ebb6a71
       url: "https://pub.dev"
     source: hosted
-    version: "0.7.0"
+    version: "0.9.1"
   file_selector_linux:
     dependency: transitive
     description:
