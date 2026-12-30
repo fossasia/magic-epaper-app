@@ -161,7 +161,7 @@ class NDEFRecordParser {
       }
 
       RegExp nRegex = RegExp(
-        r'^(?:[^.:;\r\n]+\.)?N(?:;[^:]*)?:([^;]*);([^;]*)',
+        r'^(?:[^.:;\r\n]+\.)?N(?:;[^:]*)?:([^;\r\n]*)(?:;([^;\r\n]*))?',
         caseSensitive: false,
         multiLine: true,
       );
@@ -170,7 +170,8 @@ class NDEFRecordParser {
       if (nMatch != null) {
         String lastName = nMatch.group(1)?.trim() ?? '';
         String firstName = nMatch.group(2)?.trim() ?? '';
-        return '$firstName $lastName'.trim();
+        final name = '$firstName $lastName'.trim();
+        if (name.isNotEmpty) return name;
       }
 
       return 'Contact';

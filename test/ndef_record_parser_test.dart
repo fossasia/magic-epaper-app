@@ -5,31 +5,65 @@ import 'package:magicepaperapp/ndef_screen/services/ndef_record_parser.dart';
 import 'package:ndef/ndef.dart' as ndef;
 
 void main() {
+  ndef.MimeRecord vCardRecord(String vCard) {
+    return ndef.MimeRecord(
+      decodedType: 'text/vcard',
+      payload: Uint8List.fromList(vCard.codeUnits),
+    );
+  }
+
   test('extracts name from N: line when FN: is missing', () {
     const vCard =
         'BEGIN:VCARD\nVERSION:2.1\nNOTE:Team;Call\nN:Verma;Asha;;;\nEND:VCARD';
 
-    final record = ndef.MimeRecord(
-      decodedType: 'text/vcard',
-      payload: Uint8List.fromList(vCard.codeUnits),
-    );
-
     expect(
-      NDEFRecordParser.getRecordInfo(record),
+      NDEFRecordParser.getRecordInfo(vCardRecord(vCard)),
       'vCard: Asha Verma',
     );
   });
 
-  test('extracts name from grouped N: and FN: lines', () {
-    const vCard = 'BEGIN:VCARD\nVERSION:3.0\nitem1.N:Verma;Asha;;;\nEND:VCARD';
-
-    final record = ndef.MimeRecord(
-      decodedType: 'text/vcard',
-      payload: Uint8List.fromList(vCard.codeUnits),
-    );
+  test('extracts name from N:Verma;Asha', () {
+    const vCard = 'BEGIN:VCARD\nVERSION:3.0\nN:Verma;Asha\nEND:VCARD';
 
     expect(
-      NDEFRecordParser.getRecordInfo(record),
+      NDEFRecordParser.getRecordInfo(vCardRecord(vCard)),
+      'vCard: Asha Verma',
+    );
+  });
+
+  test('extracts name from N: when followed by ORG:', () {
+    const vCard =
+        'BEGIN:VCARD\nVERSION:3.0\nN:Verma\nORG:Acme;Sales\nEND:VCARD';
+
+    expect(
+      NDEFRecordParser.getRecordInfo(vCardRecord(vCard)),
+      'vCard: Verma',
+    );
+  });
+
+  test('extracts name from grouped N: property', () {
+    const vCard = 'BEGIN:VCARD\nVERSION:3.0\nitem1.N:Verma;Asha;;;\nEND:VCARD';
+
+    expect(
+      NDEFRecordParser.getRecordInfo(vCardRecord(vCard)),
+      'vCard: Asha Verma',
+    );
+  });
+
+  test('returns Contact for an empty N: property', () {
+    const vCard = 'BEGIN:VCARD\nVERSION:3.0\nN:;;;;\nEND:VCARD';
+
+    expect(
+      NDEFRecordParser.getRecordInfo(vCardRecord(vCard)),
+      'vCard: Contact',
+    );
+  });
+
+  test('extracts name from grouped FN: property', () {
+    const vCard = 'BEGIN:VCARD\nVERSION:3.0\nitem1.FN:Asha Verma\nEND:VCARD';
+
+    expect(
+      NDEFRecordParser.getRecordInfo(vCardRecord(vCard)),
       'vCard: Asha Verma',
     );
   });
