@@ -149,13 +149,23 @@ class NDEFRecordParser {
 
   static String _extractVCardName(String vCardContent) {
     try {
-      RegExp fnRegex = RegExp(r'FN[^:]*:(.+)', caseSensitive: false);
+      RegExp fnRegex = RegExp(
+        r'^(?:[^.:;\r\n]+\.)?FN(?:;[^:]*)?:(.+)',
+        caseSensitive: false,
+        multiLine: true,
+      );
+
       Match? match = fnRegex.firstMatch(vCardContent);
       if (match != null) {
         return match.group(1)?.trim() ?? 'Contact';
       }
 
-      RegExp nRegex = RegExp(r'N[^:]*:([^;]*);([^;]*)', caseSensitive: false);
+      RegExp nRegex = RegExp(
+        r'^(?:[^.:;\r\n]+\.)?N(?:;[^:]*)?:([^;]*);([^;]*)',
+        caseSensitive: false,
+        multiLine: true,
+      );
+
       Match? nMatch = nRegex.firstMatch(vCardContent);
       if (nMatch != null) {
         String lastName = nMatch.group(1)?.trim() ?? '';
@@ -175,12 +185,12 @@ class NDEFRecordParser {
         List<int> payloadList = record.payload!.toList();
         String decoded = String.fromCharCodes(payloadList);
         return '${appLocalizations.rawPrefix}$decoded';
-      } else {
-        return appLocalizations.emptyPayload;
       }
+      return appLocalizations.emptyPayload;
     } catch (e) {
       int payloadLength = record.payload?.length ?? 0;
-      return '${appLocalizations.binaryDataPrefix}$payloadLength${appLocalizations.binaryDataSuffix}${record.decodedType}';
+      return '${appLocalizations.binaryDataPrefix}$payloadLength'
+          '${appLocalizations.binaryDataSuffix}${record.decodedType}';
     }
   }
 
