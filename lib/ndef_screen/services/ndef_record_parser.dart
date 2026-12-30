@@ -149,13 +149,16 @@ class NDEFRecordParser {
 
   static String _extractVCardName(String vCardContent) {
     try {
+      final unfoldedVCardContent =
+          vCardContent.replaceAll(RegExp(r'\r\n[ \t]'), '');
+
       RegExp fnRegex = RegExp(
         r'^(?:[^.:;\r\n]+\.)?FN(?:;[^:]*)?:(.+)',
         caseSensitive: false,
         multiLine: true,
       );
 
-      Match? match = fnRegex.firstMatch(vCardContent);
+      Match? match = fnRegex.firstMatch(unfoldedVCardContent);
       if (match != null) {
         return match.group(1)?.trim() ?? 'Contact';
       }
@@ -166,7 +169,7 @@ class NDEFRecordParser {
         multiLine: true,
       );
 
-      Match? nMatch = nRegex.firstMatch(vCardContent);
+      Match? nMatch = nRegex.firstMatch(unfoldedVCardContent);
       if (nMatch != null) {
         String lastName = nMatch.group(1)?.trim() ?? '';
         String firstName = nMatch.group(2)?.trim() ?? '';

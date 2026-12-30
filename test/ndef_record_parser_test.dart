@@ -31,6 +31,16 @@ void main() {
     );
   });
 
+  test('extracts name from an unfolded vCard continuation line', () {
+    const vCard =
+        'BEGIN:VCARD\r\nVERSION:3.0\r\nN:Verma;\r\n Asha;;;\r\nEND:VCARD';
+
+    expect(
+      NDEFRecordParser.getRecordInfo(vCardRecord(vCard)),
+      'vCard: Asha Verma',
+    );
+  });
+
   test('extracts name from N: when followed by ORG:', () {
     const vCard =
         'BEGIN:VCARD\nVERSION:3.0\nN:Verma\nORG:Acme;Sales\nEND:VCARD';
