@@ -143,45 +143,57 @@ class Protocol {
     AppLogger.info(appLocalizations.bringPhoneNearMagicEpaperHardware);
 
     final tag = await FlutterNfcKit.poll(timeout: timeout);
-    AppLogger.info(appLocalizations.gotTag);
-    onTagDetected?.call();
-    onProgress?.call(0.1, appLocalizations.tagDetectedInitializing);
+    var transferFailed = false;
+    try {
+      AppLogger.info(appLocalizations.gotTag);
+      onTagDetected?.call();
+      onProgress?.call(0.1, appLocalizations.tagDetectedInitializing);
 
-    tagId = Uint8List.fromList(hex.decode(tag.id));
-    if (tag.type != NFCTagType.iso15693) {
-      throw appLocalizations.notMagicEpaperHardware;
+      tagId = Uint8List.fromList(hex.decode(tag.id));
+      if (tag.type != NFCTagType.iso15693) {
+        throw appLocalizations.notMagicEpaperHardware;
+      }
+
+      onProgress?.call(0.15, appLocalizations.enablingEnergyHarvesting);
+      await enableEnergyHarvesting();
+      await Future.delayed(
+          const Duration(seconds: 2)); // waiting for the power supply stable
+
+      await epd.controller.init(this, waveform: waveform);
+
+      onProgress?.call(0.2, appLocalizations.processingImageData);
+
+      final epdColors = epd.extractEpaperColorFrames(image);
+      final transmissionLines = epd.controller.transmissionLines.iterator;
+      double baseProgress = 0.2;
+      double frameProgressStep = 0.7 / epdColors.length;
+      int frameIndex = 0;
+      for (final c in epdColors) {
+        transmissionLines.moveNext();
+        final frameStartProgress =
+            baseProgress + (frameIndex * frameProgressStep);
+        await writeFrame(tagId, c, transmissionLines.current,
+            onProgress: (chunkProgress, chunkStatus) {
+          final totalProgress =
+              frameStartProgress + (chunkProgress * frameProgressStep);
+          onProgress?.call(totalProgress,
+              "${appLocalizations.frame}${frameIndex + 1}/${epdColors.length}: $chunkStatus");
+        });
+        frameIndex++;
+      }
+      onProgress?.call(0.95, appLocalizations.refreshingDisplay);
+      await writeMsg(Uint8List.fromList([fw.epdCmd, epd.controller.refresh]));
+      onProgress?.call(1.0, appLocalizations.transferComplete);
+    } catch (_) {
+      transferFailed = true;
+      rethrow;
+    } finally {
+      try {
+        await FlutterNfcKit.finish();
+      } catch (e, stackTrace) {
+        if (!transferFailed) rethrow;
+        AppLogger.warning('Failed to finish NFC session', e, stackTrace);
+      }
     }
-
-    onProgress?.call(0.15, appLocalizations.enablingEnergyHarvesting);
-    await enableEnergyHarvesting();
-    await Future.delayed(
-        const Duration(seconds: 2)); // waiting for the power supply stable
-
-    await epd.controller.init(this, waveform: waveform);
-
-    onProgress?.call(0.2, appLocalizations.processingImageData);
-
-    final epdColors = epd.extractEpaperColorFrames(image);
-    final transmissionLines = epd.controller.transmissionLines.iterator;
-    double baseProgress = 0.2;
-    double frameProgressStep = 0.7 / epdColors.length;
-    int frameIndex = 0;
-    for (final c in epdColors) {
-      transmissionLines.moveNext();
-      final frameStartProgress =
-          baseProgress + (frameIndex * frameProgressStep);
-      await writeFrame(tagId, c, transmissionLines.current,
-          onProgress: (chunkProgress, chunkStatus) {
-        final totalProgress =
-            frameStartProgress + (chunkProgress * frameProgressStep);
-        onProgress?.call(totalProgress,
-            "${appLocalizations.frame}${frameIndex + 1}/${epdColors.length}: $chunkStatus");
-      });
-      frameIndex++;
-    }
-    onProgress?.call(0.95, appLocalizations.refreshingDisplay);
-    await writeMsg(Uint8List.fromList([fw.epdCmd, epd.controller.refresh]));
-    onProgress?.call(1.0, appLocalizations.transferComplete);
-    await FlutterNfcKit.finish();
   }
 }
