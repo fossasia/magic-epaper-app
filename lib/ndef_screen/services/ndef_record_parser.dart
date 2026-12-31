@@ -150,7 +150,7 @@ class NDEFRecordParser {
   static String _extractVCardName(String vCardContent) {
     try {
       final unfoldedVCardContent =
-          vCardContent.replaceAll(RegExp(r'\r\n[ \t]'), '');
+          vCardContent.replaceAll(RegExp(r'\r?\n[ \t]'), '');
 
       RegExp fnRegex = RegExp(
         r'^(?:[^.:;\r\n]+\.)?FN(?:;[^:]*)?:(.+)',

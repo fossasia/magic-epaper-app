@@ -41,6 +41,16 @@ void main() {
     );
   });
 
+  test('extracts name from an LF-folded vCard continuation line', () {
+    const vCard =
+        'BEGIN:VCARD\nVERSION:3.0\nN:Verma;\n Asha;;;\nEND:VCARD';
+
+    expect(
+      NDEFRecordParser.getRecordInfo(vCardRecord(vCard)),
+      'vCard: Asha Verma',
+    );
+  });
+
   test('extracts name from N: when followed by ORG:', () {
     const vCard =
         'BEGIN:VCARD\nVERSION:3.0\nN:Verma\nORG:Acme;Sales\nEND:VCARD';
