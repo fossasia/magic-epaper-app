@@ -160,7 +160,8 @@ class NDEFRecordParser {
 
       Match? match = fnRegex.firstMatch(unfoldedVCardContent);
       if (match != null) {
-        return match.group(1)?.trim() ?? 'Contact';
+        final fn = match.group(1)?.trim();
+        if (fn != null && fn.isNotEmpty) return fn;
       }
 
       RegExp nRegex = RegExp(
