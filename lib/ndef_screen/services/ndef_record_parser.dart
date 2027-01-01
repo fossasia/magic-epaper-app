@@ -149,18 +149,33 @@ class NDEFRecordParser {
 
   static String _extractVCardName(String vCardContent) {
     try {
-      RegExp fnRegex = RegExp(r'FN[^:]*:(.+)', caseSensitive: false);
-      Match? match = fnRegex.firstMatch(vCardContent);
+      final unfoldedVCardContent =
+          vCardContent.replaceAll(RegExp(r'\r?\n[ \t]'), '');
+
+      RegExp fnRegex = RegExp(
+        r'^(?:[^.:;\r\n]+\.)?FN(?:;[^:]*)?:(.+)',
+        caseSensitive: false,
+        multiLine: true,
+      );
+
+      Match? match = fnRegex.firstMatch(unfoldedVCardContent);
       if (match != null) {
-        return match.group(1)?.trim() ?? 'Contact';
+        final fn = match.group(1)?.trim();
+        if (fn != null && fn.isNotEmpty) return fn;
       }
 
-      RegExp nRegex = RegExp(r'N[^:]*:([^;]*);([^;]*)', caseSensitive: false);
-      Match? nMatch = nRegex.firstMatch(vCardContent);
+      RegExp nRegex = RegExp(
+        r'^(?:[^.:;\r\n]+\.)?N(?:;[^:]*)?:([^;\r\n]*)(?:;([^;\r\n]*))?',
+        caseSensitive: false,
+        multiLine: true,
+      );
+
+      Match? nMatch = nRegex.firstMatch(unfoldedVCardContent);
       if (nMatch != null) {
         String lastName = nMatch.group(1)?.trim() ?? '';
         String firstName = nMatch.group(2)?.trim() ?? '';
-        return '$firstName $lastName'.trim();
+        final name = '$firstName $lastName'.trim();
+        if (name.isNotEmpty) return name;
       }
 
       return 'Contact';
@@ -175,12 +190,12 @@ class NDEFRecordParser {
         List<int> payloadList = record.payload!.toList();
         String decoded = String.fromCharCodes(payloadList);
         return '${appLocalizations.rawPrefix}$decoded';
-      } else {
-        return appLocalizations.emptyPayload;
       }
+      return appLocalizations.emptyPayload;
     } catch (e) {
       int payloadLength = record.payload?.length ?? 0;
-      return '${appLocalizations.binaryDataPrefix}$payloadLength${appLocalizations.binaryDataSuffix}${record.decodedType}';
+      return '${appLocalizations.binaryDataPrefix}$payloadLength'
+          '${appLocalizations.binaryDataSuffix}${record.decodedType}';
     }
   }
 
