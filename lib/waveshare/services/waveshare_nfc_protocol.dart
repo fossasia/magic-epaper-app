@@ -501,7 +501,7 @@ class WaveshareNfcProtocol {
         int chunkSize = (totalBytes - offset > 250) ? 250 : totalBytes - offset;
         var chunkHeader = [116, 154, 0, 14, chunkSize];
 
-        final payload = imageData.secondary.length > offset
+        final payload = imageData.secondary.length >= offset + chunkSize
             ? imageData.secondary.sublist(offset, offset + chunkSize)
             : imageData.primary.sublist(offset, offset + chunkSize);
 
