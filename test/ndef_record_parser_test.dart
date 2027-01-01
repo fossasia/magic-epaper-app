@@ -87,4 +87,24 @@ void main() {
       'vCard: Asha Verma',
     );
   });
+  test('falls back to N when FN contains only spaces', () {
+    const vCard =
+        'BEGIN:VCARD\\nVERSION:3.0\\nFN:   \\nN:Verma;Asha\\nEND:VCARD';
+
+    expect(
+      NDEFRecordParser.getRecordInfo(vCardRecord(vCard)),
+      'vCard: Asha Verma',
+    );
+  });
+
+  test('returns Contact when FN and N contain only whitespace', () {
+    const vCard =
+        'BEGIN:VCARD\\nVERSION:3.0\\nFN:   \\nN: ; ; ; \\nEND:VCARD';
+
+    expect(
+      NDEFRecordParser.getRecordInfo(vCardRecord(vCard)),
+      'vCard: Contact',
+    );
+  });
+
 }
